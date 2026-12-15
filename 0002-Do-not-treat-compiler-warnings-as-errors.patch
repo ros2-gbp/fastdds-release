@@ -1,0 +1,26 @@
+From 113f175dac48a05cb8b7648fe09785d3fe216bec Mon Sep 17 00:00:00 2001
+From: Scott K Logan <logans@cottsay.net>
+Date: Tue, 15 Dec 2026 11:09:59 -0600
+Subject: [PATCH 2/2] Do not treat compiler warnings as errors
+
+Fedora and RHEL are not targeted by upstream CI, so unfortunately
+compiler warnings are normal.
+---
+ rpm/ros-lyrical-fastdds.spec | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/rpm/ros-lyrical-fastdds.spec b/rpm/ros-lyrical-fastdds.spec
+index 3ae8ebdfd1fc..4904a6a457e4 100644
+--- a/rpm/ros-lyrical-fastdds.spec
++++ b/rpm/ros-lyrical-fastdds.spec
+@@ -84,6 +84,7 @@ giving the user full access to the protocol internals.
+     -DINSTALL_EXAMPLES=OFF \
+     -DSECURITY=ON \
+     -DAPPEND_PROJECT_NAME_TO_INCLUDEDIR=ON \
++    -CMAKE_COMPILE_WARNING_AS_ERROR=OFF \
+ 
+ %cmake3_build
+ 
+-- 
+2.56.1
+
