@@ -84,6 +84,7 @@ giving the user full access to the protocol internals.
     -DINSTALL_EXAMPLES=OFF \
     -DSECURITY=ON \
     -DAPPEND_PROJECT_NAME_TO_INCLUDEDIR=ON \
+    -CMAKE_COMPILE_WARNING_AS_ERROR=OFF \
 
 %cmake3_build
 
