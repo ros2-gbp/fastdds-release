@@ -37,7 +37,7 @@ struct CommandLineArgs
     bool expect_no_match {false};
     uint32_t lease_duration_s {0};
     uint32_t typelookup_request_timeout_ms {0};
-    std::vector<std::string> known_types;
+    std::vector<std::string> known_types {};
     uint32_t seed {10800};
     uint32_t builtin_flow_controller_bytes {0};
 };

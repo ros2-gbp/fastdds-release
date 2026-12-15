@@ -21,7 +21,8 @@
 #define OPENSSL_API_COMPAT 10101
 
 #include <memory>
-#include <asio.hpp>
+
+#include "../network/asio.hpp"
 #include <asio/ssl/context.hpp>
 #include <asio/ssl/stream.hpp>
 #include <asio/strand.hpp>

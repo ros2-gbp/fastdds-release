@@ -55,12 +55,14 @@
 #include <rtps/participant/RTPSParticipantImpl.hpp>
 #include <rtps/resources/TimedEvent.h>
 #include <rtps/resources/ResourceEvent.h>
-#include <rtps/RTPSDomainImpl.hpp>
+#include <rtps/domain/RTPSDomainImpl.hpp>
 #include <utils/TimeConversion.hpp>
 #include <utils/BuiltinTopicKeyConversions.hpp>
 #ifdef FASTDDS_STATISTICS
 #include <statistics/fastdds/domain/DomainParticipantImpl.hpp>
 #include <statistics/types/monitorservice_types.hpp>
+#else
+#include <fastdds/dds/publisher/DataWriter.hpp>
 #endif // FASTDDS_STATISTICS
 
 using eprosima::fastdds::RecursiveTimedMutex;
@@ -109,7 +111,6 @@ DataReaderImpl::DataReaderImpl(
     , topic_(topic)
     , qos_(get_datareader_qos_from_settings(qos))
 #pragma warning (disable : 4355 )
-    , history_(type, *topic, qos_)
     , listener_(listener)
     , reader_listener_(this)
     , deadline_duration_us_(qos_.deadline().period.to_ns() * 1e-3)
@@ -165,6 +166,8 @@ DataReaderQos DataReaderImpl::get_datareader_qos_from_settings(
 ReturnCode_t DataReaderImpl::enable()
 {
     assert(reader_ == nullptr);
+
+    history_.reset(new detail::DataReaderHistory(type_, type_support_context_, *topic_, qos_));
 
     ReaderAttributes att;
 
@@ -252,7 +255,7 @@ ReturnCode_t DataReaderImpl::enable()
         subscriber_->rtps_participant(),
         guid_.entityId,
         att, pool,
-        static_cast<ReaderHistory*>(&history_),
+        static_cast<ReaderHistory*>(history_.get()),
         static_cast<ReaderListener*>(&reader_listener_));
 
     if (reader == nullptr)
@@ -391,6 +394,28 @@ bool DataReaderImpl::wait_for_unread_message(
 void DataReaderImpl::set_read_communication_status(
         bool trigger_value)
 {
+    if (trigger_value)
+    {
+        auto user_reader = user_datareader_;
+
+        // First check if we can handle with on_data_on_readers
+        SubscriberListener* subscriber_listener =
+                subscriber_->get_listener_for(StatusMask::data_on_readers());
+        if (subscriber_listener != nullptr)
+        {
+            subscriber_listener->on_data_on_readers(subscriber_->user_subscriber_);
+        }
+        else
+        {
+            // If not, try with on_data_available
+            DataReaderListener* listener = get_listener_for(StatusMask::data_available());
+            if (listener != nullptr)
+            {
+                listener->on_data_available(user_reader);
+            }
+        }
+    }
+
     StatusMask notify_status = StatusMask::data_on_readers();
     subscriber_->user_subscriber_->get_statuscondition().get_impl()->set_status(notify_status, trigger_value);
 
@@ -544,10 +569,10 @@ ReturnCode_t DataReaderImpl::read_or_take(
 
     set_read_communication_status(false);
 
-    auto it = history_.lookup_available_instance(handle, exact_instance);
+    auto it = history_->lookup_available_instance(handle, exact_instance);
     if (!it.first)
     {
-        if (exact_instance && !history_.is_instance_present(handle))
+        if (exact_instance && !history_->is_instance_present(handle))
         {
             return RETCODE_BAD_PARAMETER;
         }
@@ -722,11 +747,6 @@ ReturnCode_t DataReaderImpl::read_or_take_next_sample(
         return RETCODE_NOT_ENABLED;
     }
 
-    if (history_.getHistorySize() == 0)
-    {
-        return RETCODE_NO_DATA;
-    }
-
 #if HAVE_STRICT_REALTIME
     auto max_blocking_time = std::chrono::steady_clock::now() +
             std::chrono::microseconds(::TimeConv::Time_t2MicroSecondsInt64(qos_.reliability().max_blocking_time));
@@ -743,7 +763,7 @@ ReturnCode_t DataReaderImpl::read_or_take_next_sample(
 
     set_read_communication_status(false);
 
-    auto it = history_.lookup_available_instance(HANDLE_NIL, false);
+    auto it = history_->lookup_available_instance(HANDLE_NIL, false);
     if (!it.first)
     {
         return RETCODE_NO_DATA;
@@ -793,7 +813,7 @@ ReturnCode_t DataReaderImpl::get_first_untaken_info(
         return RETCODE_NOT_ENABLED;
     }
 
-    if (history_.get_first_untaken_info(*info))
+    if (history_->get_first_untaken_info(*info))
     {
         return RETCODE_OK;
     }
@@ -803,7 +823,7 @@ ReturnCode_t DataReaderImpl::get_first_untaken_info(
 uint64_t DataReaderImpl::get_unread_count(
         bool mark_as_read)
 {
-    uint64_t ret_val = reader_ ? history_.get_unread_count(mark_as_read) : 0;
+    uint64_t ret_val = reader_ ? history_->get_unread_count(mark_as_read) : 0;
     if (mark_as_read)
     {
         try_notify_read_conditions();
@@ -922,25 +942,6 @@ void DataReaderImpl::InnerDataReaderListener::on_data_available(
 
     if (data_reader_->on_data_available(writer_guid, first_sequence, last_sequence))
     {
-        auto user_reader = data_reader_->user_datareader_;
-
-        // First check if we can handle with on_data_on_readers
-        SubscriberListener* subscriber_listener =
-                data_reader_->subscriber_->get_listener_for(StatusMask::data_on_readers());
-        if (subscriber_listener != nullptr)
-        {
-            subscriber_listener->on_data_on_readers(data_reader_->subscriber_->user_subscriber_);
-        }
-        else
-        {
-            // If not, try with on_data_available
-            DataReaderListener* listener = data_reader_->get_listener_for(StatusMask::data_available());
-            if (listener != nullptr)
-            {
-                listener->on_data_available(user_reader);
-            }
-        }
-
         data_reader_->set_read_communication_status(true);
     }
 }
@@ -1083,7 +1084,7 @@ bool DataReaderImpl::on_data_available(
     {
         CacheChange_t* change = nullptr;
 
-        if (history_.get_change(seq, writer_guid, &change))
+        if (history_->get_change(seq, writer_guid, &change))
         {
             ret_val |= on_new_cache_change_added(change);
         }
@@ -1102,16 +1103,16 @@ bool DataReaderImpl::on_new_cache_change_added(
     CacheChange_t* new_change = const_cast<CacheChange_t*>(change);
     // Update the reception timestamp when the sample is added to the instance
     rtps::Time_t::now(new_change->reader_info.receptionTimestamp);
-    if (!history_.update_instance_nts(new_change))
+    if (!history_->update_instance_nts(new_change))
     {
-        history_.remove_change_sub(new_change);
+        history_->remove_change_sub(new_change);
         return false;
     }
 
     if (qos_.deadline().period.to_ns() > 0 && qos_.deadline().period != dds::c_TimeInfinite &&
             deadline_missed_status_.total_count < std::numeric_limits<uint32_t>::max())
     {
-        if (!history_.set_next_deadline(
+        if (!history_->set_next_deadline(
                     change->instanceHandle,
                     steady_clock::now() + duration_cast<steady_clock::duration>(deadline_duration_us_)))
         {
@@ -1140,12 +1141,12 @@ bool DataReaderImpl::on_new_cache_change_added(
     // If so, remove it from the history and return false to avoid notifying the listener
     if (expiration_ts < current_ts)
     {
-        history_.remove_change_sub(new_change);
+        history_->remove_change_sub(new_change);
         return false;
     }
 
     CacheChange_t* earliest_change;
-    if (history_.get_earliest_change(&earliest_change))
+    if (history_->get_earliest_change(&earliest_change))
     {
         if (earliest_change == change)
         {
@@ -1183,7 +1184,10 @@ void DataReaderImpl::update_subscription_matched_status(
 
     if (count_change < 0)
     {
-        history_.writer_not_alive(status.remoteEndpointGuid);
+        if (history_->writer_not_alive(status.remoteEndpointGuid))
+        {
+            set_read_communication_status(true);
+        }
         try_notify_read_conditions();
     }
 }
@@ -1259,7 +1263,7 @@ bool DataReaderImpl::deadline_timer_reschedule()
     assert(deadline_missed_status_.total_count < std::numeric_limits<uint32_t>::max());
 
     steady_clock::time_point next_deadline_us;
-    if (!history_.get_next_deadline(timer_owner_, next_deadline_us))
+    if (!history_->get_next_deadline(timer_owner_, next_deadline_us))
     {
         EPROSIMA_LOG_ERROR(DATA_READER, "Could not get the next deadline from the history");
         return false;
@@ -1355,7 +1359,7 @@ bool DataReaderImpl::deadline_missed()
         return false; // do not reschedule
     }
 
-    if (!history_.set_next_deadline(
+    if (!history_->set_next_deadline(
                 timer_owner_,
                 steady_clock::now() + duration_cast<steady_clock::duration>(deadline_duration_us_), true))
     {
@@ -1392,7 +1396,7 @@ bool DataReaderImpl::lifespan_expired()
     fastdds::rtps::Time_t::now(current_ts);
 
     CacheChange_t* earliest_change;
-    while (history_.get_earliest_change(&earliest_change))
+    while (history_->get_earliest_change(&earliest_change))
     {
         fastdds::rtps::Time_t expiration_ts = earliest_change->sourceTimestamp + qos_.lifespan().duration;
 
@@ -1405,7 +1409,7 @@ bool DataReaderImpl::lifespan_expired()
         }
 
         // The earliest change has expired
-        history_.remove_change_sub(earliest_change);
+        history_->remove_change_sub(earliest_change);
 
         try_notify_read_conditions();
     }
@@ -1562,7 +1566,10 @@ LivelinessChangedStatus& DataReaderImpl::update_liveliness_status(
 {
     if (0 < status.not_alive_count_change)
     {
-        history_.writer_not_alive(iHandle2GUID(status.last_publication_handle));
+        if (history_->writer_not_alive(iHandle2GUID(status.last_publication_handle)))
+        {
+            set_read_communication_status(true);
+        }
         try_notify_read_conditions();
     }
 
@@ -1645,12 +1652,10 @@ ReturnCode_t DataReaderImpl::check_qos(
             qos.resource_limits().max_samples_per_instance > 0 &&
             qos.history().depth > qos.resource_limits().max_samples_per_instance)
     {
-        EPROSIMA_LOG_WARNING(RTPS_QOS_CHECK,
-                "HISTORY DEPTH '" << qos.history().depth
-                                  << "' is inconsistent with max_samples_per_instance: '"
-                                  << qos.resource_limits().max_samples_per_instance
-                                  << "'. Consistency rule: depth <= max_samples_per_instance."
-                                  << " Effectively using max_samples_per_instance as depth.");
+        EPROSIMA_LOG_ERROR(RTPS_QOS_CHECK,
+                "HISTORY DEPTH '" << qos.history().depth << "' is higher than max_samples_per_instance "
+                                  << "'" << qos.resource_limits().max_samples_per_instance << "'.");
+        return RETCODE_INCONSISTENT_POLICY;
     }
     // Check for nanoseconds in all duration policies
     if (!utils::is_duration_consistent(qos.deadline().period))
@@ -1924,29 +1929,29 @@ std::shared_ptr<IPayloadPool> DataReaderImpl::get_payload_pool()
     {
         for (auto data_representation : qos_.representation().m_value)
         {
-            is_plain = is_plain && type_->is_plain(data_representation);
+            is_plain = is_plain && type_->is_plain_ctx(type_support_context_, data_representation);
         }
     }
     // If data representation is not defined, consider both XCDR representations
     else
     {
-        is_plain = type_->is_plain(DataRepresentationId_t::XCDR_DATA_REPRESENTATION)
-                && type_->is_plain(DataRepresentationId_t::XCDR2_DATA_REPRESENTATION);
+        is_plain = type_->is_plain_ctx(type_support_context_, DataRepresentationId_t::XCDR_DATA_REPRESENTATION)
+                && type_->is_plain_ctx(type_support_context_, DataRepresentationId_t::XCDR2_DATA_REPRESENTATION);
     }
 
     // When the user requested PREALLOCATED_WITH_REALLOC, but we know the type cannot
     // grow, we translate the policy into bare PREALLOCATED
-    if (PREALLOCATED_WITH_REALLOC_MEMORY_MODE == history_.m_att.memoryPolicy &&
-            (type_->is_bounded() || is_plain))
+    if (PREALLOCATED_WITH_REALLOC_MEMORY_MODE == history_->m_att.memoryPolicy &&
+            (type_->is_bounded_ctx(type_support_context_) || is_plain))
     {
-        history_.m_att.memoryPolicy = PREALLOCATED_MEMORY_MODE;
+        history_->m_att.memoryPolicy = PREALLOCATED_MEMORY_MODE;
     }
 
-    PoolConfig config = PoolConfig::from_history_attributes(history_.m_att);
+    PoolConfig config = PoolConfig::from_history_attributes(history_->m_att);
 
     if (!sample_pool_)
     {
-        sample_pool_ = std::make_shared<detail::SampleLoanManager>(config, type_, is_plain);
+        sample_pool_ = std::make_shared<detail::SampleLoanManager>(config, type_, type_support_context_, is_plain);
     }
     if (!is_custom_payload_pool_)
     {
@@ -1967,7 +1972,7 @@ void DataReaderImpl::release_payload_pool()
 
     if (!is_custom_payload_pool_)
     {
-        PoolConfig config = PoolConfig::from_history_attributes(history_.m_att);
+        PoolConfig config = PoolConfig::from_history_attributes(history_->m_att);
         std::shared_ptr<fastdds::rtps::ITopicPayloadPool> topic_payload_pool =
                 std::dynamic_pointer_cast<fastdds::rtps::ITopicPayloadPool>(payload_pool_);
         topic_payload_pool->release_history(config, true);
@@ -2002,7 +2007,7 @@ ReturnCode_t DataReaderImpl::check_datasharing_compatible(
                 return RETCODE_NOT_ALLOWED_BY_SECURITY;
             }
 #endif // if HAVE_SECURITY
-            if (!type_.is_bounded())
+            if (!type_->is_bounded_ctx(type_support_context_))
             {
                 EPROSIMA_LOG_INFO(DATA_READER, "Data sharing cannot be used with unbounded data types");
                 return RETCODE_BAD_PARAMETER;
@@ -2026,7 +2031,7 @@ ReturnCode_t DataReaderImpl::check_datasharing_compatible(
             }
 #endif // if HAVE_SECURITY
 
-            if (!type_.is_bounded())
+            if (!type_->is_bounded_ctx(type_support_context_))
             {
                 EPROSIMA_LOG_INFO(DATA_READER, "Data sharing disabled because data type is not bounded");
                 return RETCODE_OK;
@@ -2096,12 +2101,11 @@ InstanceHandle_t DataReaderImpl::lookup_instance(
         const void* instance) const
 {
     InstanceHandle_t handle = HANDLE_NIL;
-
     if (instance && type_->is_compute_key_provided)
     {
-        if (type_->compute_key(const_cast<void*>(instance), handle, false))
+        if (type_->compute_key_ctx(type_support_context_, const_cast<void*>(instance), handle, false))
         {
-            if (!history_.is_instance_present(handle))
+            if (!history_->is_instance_present(handle) || !handle.isDefined())
             {
                 handle = HANDLE_NIL;
             }
@@ -2292,7 +2296,7 @@ void DataReaderImpl::try_notify_read_conditions() noexcept
         std::lock_guard<RecursiveTimedMutex> _(reader_->getMutex());
 
         auto old_mask = last_mask_state_;
-        last_mask_state_ = history_.get_mask_status();
+        last_mask_state_ = history_->get_mask_status();
         current_mask = last_mask_state_;
 
         notify = last_mask_state_.sample_states & ~old_mask.sample_states ||
@@ -2403,6 +2407,18 @@ ReturnCode_t DataReaderImpl::get_subscription_builtin_topic_data(
     subscription_data.reader_resource_limits = qos_.reader_resource_limits();
 
     return RETCODE_OK;
+}
+
+ReturnCode_t DataReaderImpl::set_related_datawriter(
+        const DataWriter* /*related_writer*/)
+{
+    return RETCODE_UNSUPPORTED;
+}
+
+void DataReaderImpl::set_type_support_context(
+        const std::shared_ptr<TopicDataType::Context>& context)
+{
+    type_support_context_ = context;
 }
 
 }  // namespace dds

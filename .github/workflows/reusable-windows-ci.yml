@@ -66,7 +66,7 @@ jobs:
           submodules: true
           ref: ${{ inputs.fastdds_branch }}
 
-      - name: Install Fix Python version
+      - name: Install Fixed Python version
         if: ${{ inputs.run-build == true }}
         uses: eProsima/eProsima-CI/external/setup-python@v0
         with:
@@ -76,7 +76,7 @@ jobs:
         if: ${{ inputs.run-build == true }}
         uses: eProsima/eProsima-CI/external/get-cmake@v0
         with:
-          cmakeVersion: '3.22.6'
+          cmakeVersion: '3.28.6'
 
       - name: Install OpenSSL
         if: ${{ inputs.run-build == true }}
@@ -123,6 +123,7 @@ jobs:
         with:
           remote_repository: eProsima/Fast-CDR
           fallback_branch: ${{ inputs.fastcdr_branch }}
+          skip_base: true
 
       - name: Download Fast CDR
         if: ${{ inputs.run-build == true }}
@@ -229,7 +230,7 @@ jobs:
           # Show the result
           gc $hostfile
 
-      - name: Install Fix Python version
+      - name: Install Fixed Python version
         if: ${{ inputs.run-tests == true }}
         uses: eProsima/eProsima-CI/external/setup-python@v0
         with:
@@ -239,7 +240,7 @@ jobs:
         if: ${{ inputs.run-tests == true }}
         uses: eProsima/eProsima-CI/external/get-cmake@v0
         with:
-          cmakeVersion: '3.22.6'
+          cmakeVersion: '3.28.6'
 
       - name: Install OpenSSL
         if: ${{ inputs.run-tests == true }}

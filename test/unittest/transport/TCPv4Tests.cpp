@@ -349,7 +349,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_ports)
 
                     sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 }
                 EXPECT_TRUE(sent);
@@ -391,7 +391,8 @@ TEST_F(TCPv4Tests, send_is_rejected_if_buffer_size_is_bigger_to_size_specified_i
     std::vector<NetworkBuffer> buffer_list;
     buffer_list.emplace_back(receiveBufferWrongSize.data(), (uint32_t)receiveBufferWrongSize.size());
     ASSERT_FALSE(send_resource_list.at(0)->send(buffer_list, (uint32_t)receiveBufferWrongSize.size(),
-            &destination_begin, &destination_end, (std::chrono::steady_clock::now() + std::chrono::microseconds(100))));
+            &destination_begin, &destination_end, (std::chrono::steady_clock::now() + std::chrono::microseconds(
+                100)), 0));
 }
 
 TEST_F(TCPv4Tests, RemoteToMainLocal_simply_strips_out_address_leaving_IP_ANY)
@@ -462,7 +463,7 @@ TEST_F(TCPv4Tests, send_to_wrong_interface)
         buffer_list.emplace_back(&message[i], 1);
     }
     ASSERT_FALSE(send_resource_list.at(0)->send(buffer_list, (uint32_t)message.size(), &wrong_begin, &wrong_end,
-            (std::chrono::steady_clock::now() + std::chrono::microseconds(100))));
+            (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0));
 }
 
 TEST_F(TCPv4Tests, send_to_blocked_interface)
@@ -497,7 +498,7 @@ TEST_F(TCPv4Tests, send_to_blocked_interface)
         buffer_list.emplace_back(&message[i], 1);
     }
     ASSERT_FALSE(send_resource_list.at(0)->send(buffer_list, (uint32_t)message.size(), &wrong_begin, &wrong_end,
-            (std::chrono::steady_clock::now() + std::chrono::microseconds(100))));
+            (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0));
 }
 
 #ifndef __APPLE__
@@ -578,7 +579,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_allowed_interfaces_ports)
 
                             bool sent =
                                     send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                            (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                            (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                             while (!bFinish && !sent)
                             {
                                 Locators input_begin2(locator_list.begin());
@@ -586,7 +587,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_allowed_interfaces_ports)
 
                                 sent =
                                         send_resource_list.at(0)->send(buffer_list, 5, &input_begin2, &input_end2,
-                                                (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                                (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                             }
                             EXPECT_TRUE(sent);
@@ -691,7 +692,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_allowed_interfaces_ports_by_name)
 
                     bool sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     while (!bFinish && !sent)
                     {
                         Locators input_begin2(locator_list.begin());
@@ -699,7 +700,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_allowed_interfaces_ports_by_name)
 
                         sent =
                                 send_resource_list.at(0)->send(buffer_list, 5, &input_begin2, &input_end2,
-                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                     }
                     EXPECT_TRUE(sent);
@@ -835,7 +836,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_secure_ports_client_verifies)
 
                     bool sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     while (!sent)
                     {
                         Locators l_input_begin(locator_list.begin());
@@ -843,7 +844,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_secure_ports_client_verifies)
 
                         sent =
                                 send_resource_list.at(0)->send(buffer_list, 5, &l_input_begin, &l_input_end,
-                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                     }
                     EXPECT_TRUE(sent);
@@ -940,7 +941,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_secure_ports_server_verifies)
 
                     bool sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     while (!sent)
                     {
                         Locators l_input_begin(locator_list.begin());
@@ -948,7 +949,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_secure_ports_server_verifies)
 
                         sent =
                                 send_resource_list.at(0)->send(buffer_list, 5,  &l_input_begin, &l_input_end,
-                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                     }
                     EXPECT_TRUE(sent);
@@ -1047,7 +1048,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_both_secure_ports)
 
                     bool sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     while (!sent)
                     {
                         Locators l_input_begin(locator_list.begin());
@@ -1055,7 +1056,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_both_secure_ports)
 
                         sent =
                                 send_resource_list.at(0)->send(buffer_list, 5, &l_input_begin, &l_input_end,
-                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                     }
                     EXPECT_TRUE(sent);
@@ -1155,7 +1156,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_both_secure_ports_untrusted)
 
                     bool sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     int count = 0;
                     while (!sent && count < 30)
                     {
@@ -1164,7 +1165,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_both_secure_ports_untrusted)
 
                         sent =
                                 send_resource_list.at(0)->send(buffer_list, 5, &l_input_begin, &l_input_end,
-                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                         ++count;
                     }
@@ -1234,7 +1235,7 @@ static void check_secure_connection_rejected(
         Locators input_begin(locator_list.begin());
         Locators input_end(locator_list.end());
         sent = send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     EXPECT_FALSE(sent);
@@ -1456,7 +1457,7 @@ TEST_F(TCPv4Tests, secure_idle_connection_does_not_block_listener)
         Locators input_begin(locator_list.begin());
         Locators input_end(locator_list.end());
         sent = send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                        (clock::now() + std::chrono::microseconds(100))) || sent;
+                        (clock::now() + std::chrono::microseconds(100)), 0) || sent;
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     EXPECT_TRUE(sent);
@@ -1610,7 +1611,7 @@ TEST_F(TCPv4Tests, secure_failed_handshake_retry_does_not_block_transport)
                 Locators input_begin(b_locator_list.begin());
                 Locators input_end(b_locator_list.end());
                 return a_send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                               (clock::now() + std::chrono::microseconds(100)));
+                               (clock::now() + std::chrono::microseconds(100)), 0);
             };
 
     // C must connect to A during the retry delay. Sends from A to B must not restart the connection.
@@ -1626,7 +1627,7 @@ TEST_F(TCPv4Tests, secure_failed_handshake_retry_does_not_block_transport)
         Locators input_begin(a_locator_list.begin());
         Locators input_end(a_locator_list.end());
         sent = c_send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                        (clock::now() + std::chrono::microseconds(100))) || sent;
+                        (clock::now() + std::chrono::microseconds(100)), 0) || sent;
         EXPECT_FALSE(send_a_to_b());
         EXPECT_TRUE(TCPChannelStatusAccessor::is_connecting(a_to_b_channel));
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1734,7 +1735,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_secure_clients_1)
 
                     bool sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     while (!sent)
                     {
                         Locators l_input_begin(locator_list.begin());
@@ -1742,7 +1743,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_secure_clients_1)
 
                         sent =
                                 send_resource_list.at(0)->send(buffer_list, 5, &l_input_begin, &l_input_end,
-                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                     }
                     EXPECT_TRUE(sent);
@@ -1839,7 +1840,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_secure_ports_untrusted_server)
 
                     bool sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     int count = 0;
                     while (!sent && count < 30)
                     {
@@ -1847,7 +1848,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_secure_ports_untrusted_server)
                         Locators l_input_end(locator_list.end());
                         sent =
                                 send_resource_list.at(0)->send(buffer_list, 5, &l_input_begin, &l_input_end,
-                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                         ++count;
                     }
@@ -1953,7 +1954,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_both_secure_ports_with_sni)
 
                     bool sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     while (!sent)
                     {
                         Locators l_input_begin(locator_list.begin());
@@ -1961,7 +1962,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_both_secure_ports_with_sni)
 
                         sent =
                                 send_resource_list.at(0)->send(buffer_list, 5, &l_input_begin, &l_input_end,
-                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                     }
                     EXPECT_TRUE(sent);
@@ -2178,7 +2179,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_allowed_localhost_interfaces_ports)
 
                     bool sent =
                             send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                    (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                     while (!bFinish && !sent)
                     {
                         Locators input_begin2(locator_list.begin());
@@ -2186,7 +2187,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_allowed_localhost_interfaces_ports)
 
                         sent =
                                 send_resource_list.at(0)->send(buffer_list, 5, &input_begin2, &input_end2,
-                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                        (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                     }
                     EXPECT_TRUE(sent);
@@ -2278,7 +2279,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_blocked_interfaces_ports)
 
                             bool sent =
                                     send_resource_list.at(0)->send(buffer_list, 5, &input_begin, &input_end,
-                                            (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                            (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                             while (!bFinished && !sent)
                             {
                                 Locators input_begin2(locator_list.begin());
@@ -2286,7 +2287,7 @@ TEST_F(TCPv4Tests, send_and_receive_between_blocked_interfaces_ports)
 
                                 sent =
                                         send_resource_list.at(0)->send(buffer_list, 5, &input_begin2, &input_end2,
-                                                (std::chrono::steady_clock::now() + std::chrono::microseconds(100)));
+                                                (std::chrono::steady_clock::now() + std::chrono::microseconds(100)), 0);
                                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                             }
                             EXPECT_FALSE(sent);
@@ -2817,7 +2818,7 @@ TEST_F(TCPv4Tests, remove_from_send_resource_list)
             send_resource_list,
             wrong_remote_participant_physical_locators,
             initial_peer_list);
-        ASSERT_EQ(send_resource_list.size(), 2);
+        ASSERT_EQ(send_resource_list.size(), 2u);
 
         // Using the correct locator should remove the channel resource
         LocatorList_t remote_participant_physical_locators;
@@ -2826,7 +2827,7 @@ TEST_F(TCPv4Tests, remove_from_send_resource_list)
             send_resource_list,
             remote_participant_physical_locators,
             initial_peer_list);
-        ASSERT_EQ(send_resource_list.size(), 1);
+        ASSERT_EQ(send_resource_list.size(), 1u);
 
         // Using the initial peer locator should not remove the channel resource
         remote_participant_physical_locators.clear();
@@ -2841,7 +2842,7 @@ TEST_F(TCPv4Tests, remove_from_send_resource_list)
             send_resource_list,
             remote_participant_physical_locators,
             initial_peer_list);
-        ASSERT_EQ(send_resource_list.size(), 1);
+        ASSERT_EQ(send_resource_list.size(), 1u);
     }
 }
 
@@ -2903,8 +2904,8 @@ TEST_F(TCPv4Tests, add_logical_port_on_send_resource_creation)
         ASSERT_FALSE(server_resource_list.empty());
         ASSERT_TRUE(serverTransportUnderTest->get_channel_resources().empty());
         auto channel_pending_logical_ports = serverTransportUnderTest->get_channel_pending_logical_ports();
-        ASSERT_EQ(channel_pending_logical_ports.size(), 1);
-        ASSERT_EQ(channel_pending_logical_ports.begin()->second.size(), 2);
+        ASSERT_EQ(channel_pending_logical_ports.size(), 1u);
+        ASSERT_EQ(channel_pending_logical_ports.begin()->second.size(), std::size_t{2});
         ASSERT_TRUE(channel_pending_logical_ports.begin()->second.find(
                     7410) != channel_pending_logical_ports.begin()->second.end());
         ASSERT_TRUE(channel_pending_logical_ports.begin()->second.find(
@@ -3200,7 +3201,7 @@ TEST_F(TCPv4Tests, receive_header_length_underflow)
             Locators begin(locator_list.begin());
             Locators end(locator_list.end());
             sent = send_resource_list.at(0)->send(buffer_list, 5, &begin, &end,
-                            std::chrono::steady_clock::now() + std::chrono::milliseconds(100));
+                            std::chrono::steady_clock::now() + std::chrono::milliseconds(100), 0);
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
         sem.wait();

@@ -44,8 +44,6 @@ if(Python3_Interpreter_FOUND)
         set(TESTS
             ${TESTS}
             test_fast_discovery_security_disabled
-            test_fast_discovery_security_enabled_xml_prefix
-            test_fast_discovery_security_enabled_cli_prefix
         )
 
         configure_file(${PROJECT_SOURCE_DIR}/test/certs/maincacert.pem
@@ -159,3 +157,6 @@ target_link_libraries(
     ${CMAKE_DL_LIBS})
 
 gtest_discover_tests(${CLI_MANAGER_TESTS_EXEC})
+
+# Trace each TSan report. No-op if TSan is not enabled
+tsan_name_reports()

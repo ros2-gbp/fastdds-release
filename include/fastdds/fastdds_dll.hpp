@@ -26,7 +26,8 @@
 #if !defined(FASTDDS_DYN_LINK) && !defined(FASTDDS_STATIC_LINK) \
     && !defined(EPROSIMA_ALL_DYN_LINK) && !defined(EPROSIMA_ALL_STATIC_LINK)
 #define FASTDDS_STATIC_LINK
-#endif // if !defined(FASTDDS_DYN_LINK) && !defined(FASTDDS_STATIC_LINK) && !defined(EPROSIMA_ALL_DYN_LINK) && !defined(EPROSIMA_ALL_STATIC_LINK)
+#endif \
+    // if !defined(FASTDDS_DYN_LINK) && !defined(FASTDDS_STATIC_LINK) && !defined(EPROSIMA_ALL_DYN_LINK) && !defined(EPROSIMA_ALL_STATIC_LINK)
 
 #if defined(EPROSIMA_ALL_DYN_LINK) && !defined(FASTDDS_DYN_LINK)
 #define FASTDDS_DYN_LINK
@@ -45,13 +46,13 @@
 #if defined(_WIN32)
 #if defined(EPROSIMA_ALL_DYN_LINK) || defined(FASTDDS_DYN_LINK)
 #if defined(MINGW_COMPILER)
-    #if defined(fastdds_EXPORTS)
+    #if defined(FASTDDS_SOURCE)
     #define FASTDDS_EXPORTED_API __declspec( dllexport )
     #else
     #define FASTDDS_EXPORTED_API __attribute__((visibility("default")))
     #endif // FASTDDS_SOURCE
 #else
-    #if defined(fastdds_EXPORTS)
+    #if defined(FASTDDS_SOURCE)
     #define FASTDDS_EXPORTED_API __declspec( dllexport )
     #else
     #define FASTDDS_EXPORTED_API __declspec( dllimport )

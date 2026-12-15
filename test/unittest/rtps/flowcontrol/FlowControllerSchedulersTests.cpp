@@ -19,6 +19,7 @@
 #include <fastdds/rtps/attributes/ThreadSettings.hpp>
 #include <fastdds/rtps/flowcontrol/FlowControllerDescriptor.hpp>
 
+#include <mock/rtps/writer/BaseWriterMock.hpp>
 #include <rtps/flowcontrol/FlowControllerImpl.hpp>
 
 namespace eprosima {
@@ -40,25 +41,6 @@ std::ostream& operator <<(
 
 using namespace testing;
 
-struct FlowControllerLimitedAsyncPublishModeMock : FlowControllerLimitedAsyncPublishMode
-{
-    FlowControllerLimitedAsyncPublishModeMock(
-            RTPSParticipantImpl* participant,
-            const FlowControllerDescriptor* descriptor)
-        : FlowControllerLimitedAsyncPublishMode(participant, descriptor)
-    {
-        group_mock = &group;
-    }
-
-    static RTPSMessageGroup* get_group()
-    {
-        return group_mock;
-    }
-
-    static RTPSMessageGroup* group_mock;
-};
-RTPSMessageGroup* FlowControllerLimitedAsyncPublishModeMock::group_mock = nullptr;
-
 class FlowControllerSchedulers :  public testing::Test
 {
 protected:
@@ -66,7 +48,6 @@ protected:
     void TearDown() override
     {
         changes_delivered.clear();
-        current_bytes_processed = 0;
     }
 
     void wait_changes_was_delivered(
@@ -84,10 +65,6 @@ protected:
     std::mutex changes_delivered_mutex;
 
     std::condition_variable number_changes_delivered_cv;
-
-    uint32_t current_bytes_processed = 0;
-
-    bool allow_resetting = false;
 };
 
 #define INIT_CACHE_CHANGE(change, writer, seq) \
@@ -100,32 +77,32 @@ protected:
 TEST_F(FlowControllerSchedulers, Fifo)
 {
     FlowControllerDescriptor flow_controller_descr;
-    flow_controller_descr.max_bytes_per_period = 10200;
+    flow_controller_descr.max_bytes_per_period = 102000;
     flow_controller_descr.period_ms = 10;
-    FlowControllerImpl<FlowControllerLimitedAsyncPublishModeMock, FlowControllerFifoSchedule> async(nullptr,
+    FlowControllerImpl<FlowControllerLimitedAsyncPublishMode, FlowControllerFifoSchedule> async(nullptr,
             &flow_controller_descr, 0, ThreadSettings{});
     async.init();
 
     // Instantiate writers.
-    BaseWriter writer1;
-    BaseWriter writer2;
-    BaseWriter writer3;
-    BaseWriter writer4;
-    BaseWriter writer5;
-    BaseWriter writer6;
-    BaseWriter writer7;
-    BaseWriter writer8;
-    BaseWriter writer9;
-    BaseWriter writer10;
+    TestBaseWriter writer1;
+    TestBaseWriter writer2;
+    TestBaseWriter writer3;
+    TestBaseWriter writer4;
+    TestBaseWriter writer5;
+    TestBaseWriter writer6;
+    TestBaseWriter writer7;
+    TestBaseWriter writer8;
+    TestBaseWriter writer9;
+    TestBaseWriter writer10;
 
     // Initialize callback to get info.
     auto send_functor = [&](
         CacheChange_t* change,
-        RTPSMessageGroup&,
-        LocatorSelectorSender&,
+        RTPSMessageGroup& group,
+        LocatorSelectorSender& sender,
         const std::chrono::time_point<std::chrono::steady_clock>&)
             {
-                this->current_bytes_processed += change->serializedPayload.length;
+                group.limitation()->add_sent_bytes_by_group(change->serializedPayload.length, sender);
                 {
                     std::unique_lock<std::mutex> lock(this->changes_delivered_mutex);
                     this->changes_delivered.push_back(change);
@@ -208,19 +185,6 @@ TEST_F(FlowControllerSchedulers, Fifo)
 
 
     {
-        this->current_bytes_processed = 10100;
-        this->allow_resetting = false;
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                get_current_bytes_processed()).WillRepeatedly(
-            ReturnPointee(&this->current_bytes_processed));
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                reset_current_bytes_processed()).WillRepeatedly([&]()
-                {
-                    if (this->allow_resetting)
-                    {
-                        this->current_bytes_processed = 0;
-                    }
-                });
         auto& call_change_writer1_1 = EXPECT_CALL(writer1,
                         deliver_sample_nts(&change_writer1_1, _, Ref(writer1.async_locator_selector_), _)).
                         WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
@@ -340,106 +304,95 @@ TEST_F(FlowControllerSchedulers, Fifo)
                 deliver_sample_nts(&change_writer10_3, _, Ref(writer10.async_locator_selector_), _)).
                 After(call_change_writer10_2).
                 WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
+
         writer1.getMutex().lock();
+        writer2.getMutex().lock();
+        writer3.getMutex().lock();
+        writer4.getMutex().lock();
+        writer5.getMutex().lock();
+        writer6.getMutex().lock();
+        writer7.getMutex().lock();
+        writer8.getMutex().lock();
+        writer9.getMutex().lock();
+        writer10.getMutex().lock();
+
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
+
+        writer1.getMutex().unlock();
+        writer2.getMutex().unlock();
+        writer3.getMutex().unlock();
+        writer4.getMutex().unlock();
+        writer5.getMutex().unlock();
+        writer6.getMutex().unlock();
+        writer7.getMutex().unlock();
+        writer8.getMutex().unlock();
+        writer9.getMutex().unlock();
         writer10.getMutex().unlock();
-        this->allow_resetting = true;
+
         this->wait_changes_was_delivered(30);
         this->changes_delivered.clear();
-        this->current_bytes_processed = 0;
     }
 
     {
-        this->current_bytes_processed = 10100;
-        this->allow_resetting = false;
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                get_current_bytes_processed()).WillRepeatedly(
-            ReturnPointee(&this->current_bytes_processed));
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                reset_current_bytes_processed()).WillRepeatedly([&]()
-                {
-                    if (this->allow_resetting)
-                    {
-                        this->current_bytes_processed = 0;
-                    }
-                });
         auto& call_change_writer1_1 = EXPECT_CALL(writer1,
                         deliver_sample_nts(&change_writer1_1, _, Ref(writer1.async_locator_selector_), _)).
                         WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
@@ -559,130 +512,92 @@ TEST_F(FlowControllerSchedulers, Fifo)
                 deliver_sample_nts(&change_writer10_3, _, Ref(writer10.async_locator_selector_), _)).
                 After(call_change_writer9_3).
                 WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
+
         writer1.getMutex().lock();
+        writer2.getMutex().lock();
+        writer3.getMutex().lock();
+        writer4.getMutex().lock();
+        writer5.getMutex().lock();
+        writer6.getMutex().lock();
+        writer7.getMutex().lock();
+        writer8.getMutex().lock();
+        writer9.getMutex().lock();
+        writer10.getMutex().lock();
+
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer10.getMutex().unlock();
-        writer1.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer10.getMutex().unlock();
-        writer1.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
+
+        writer1.getMutex().unlock();
+        writer2.getMutex().unlock();
+        writer3.getMutex().unlock();
+        writer4.getMutex().unlock();
+        writer5.getMutex().unlock();
+        writer6.getMutex().unlock();
+        writer7.getMutex().unlock();
+        writer8.getMutex().unlock();
+        writer9.getMutex().unlock();
         writer10.getMutex().unlock();
-        this->allow_resetting = true;
+
         this->wait_changes_was_delivered(30);
         this->changes_delivered.clear();
-        this->current_bytes_processed = 0;
     }
 
     // Register writers.
@@ -703,30 +618,30 @@ TEST_F(FlowControllerSchedulers, RoundRobin)
     FlowControllerDescriptor flow_controller_descr;
     flow_controller_descr.max_bytes_per_period = 10200;
     flow_controller_descr.period_ms = 10;
-    FlowControllerImpl<FlowControllerLimitedAsyncPublishModeMock, FlowControllerRoundRobinSchedule> async(nullptr,
+    FlowControllerImpl<FlowControllerLimitedAsyncPublishMode, FlowControllerRoundRobinSchedule> async(nullptr,
             &flow_controller_descr, 0, ThreadSettings{});
     async.init();
 
     // Instantiate writers.
-    BaseWriter writer1;
-    BaseWriter writer2;
-    BaseWriter writer3;
-    BaseWriter writer4;
-    BaseWriter writer5;
-    BaseWriter writer6;
-    BaseWriter writer7;
-    BaseWriter writer8;
-    BaseWriter writer9;
-    BaseWriter writer10;
+    TestBaseWriter writer1;
+    TestBaseWriter writer2;
+    TestBaseWriter writer3;
+    TestBaseWriter writer4;
+    TestBaseWriter writer5;
+    TestBaseWriter writer6;
+    TestBaseWriter writer7;
+    TestBaseWriter writer8;
+    TestBaseWriter writer9;
+    TestBaseWriter writer10;
 
     // Initialize callback to get info.
     auto send_functor = [&](
         CacheChange_t* change,
-        RTPSMessageGroup&,
-        LocatorSelectorSender&,
+        RTPSMessageGroup& group,
+        LocatorSelectorSender& sender,
         const std::chrono::time_point<std::chrono::steady_clock>&)
             {
-                this->current_bytes_processed += change->serializedPayload.length;
+                group.limitation()->add_sent_bytes_by_group(change->serializedPayload.length, sender);
                 {
                     std::unique_lock<std::mutex> lock(this->changes_delivered_mutex);
                     this->changes_delivered.push_back(change);
@@ -809,19 +724,6 @@ TEST_F(FlowControllerSchedulers, RoundRobin)
 
 
     {
-        this->current_bytes_processed = 10100;
-        this->allow_resetting = false;
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                get_current_bytes_processed()).WillRepeatedly(
-            ReturnPointee(&this->current_bytes_processed));
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                reset_current_bytes_processed()).WillRepeatedly([&]()
-                {
-                    if (this->allow_resetting)
-                    {
-                        this->current_bytes_processed = 0;
-                    }
-                });
         auto& call_change_writer1_1 = EXPECT_CALL(writer1,
                         deliver_sample_nts(&change_writer1_1, _, Ref(writer1.async_locator_selector_), _)).
                         WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
@@ -941,106 +843,95 @@ TEST_F(FlowControllerSchedulers, RoundRobin)
                 deliver_sample_nts(&change_writer10_3, _, Ref(writer10.async_locator_selector_), _)).
                 After(call_change_writer9_3).
                 WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
+
         writer1.getMutex().lock();
+        writer2.getMutex().lock();
+        writer3.getMutex().lock();
+        writer4.getMutex().lock();
+        writer5.getMutex().lock();
+        writer6.getMutex().lock();
+        writer7.getMutex().lock();
+        writer8.getMutex().lock();
+        writer9.getMutex().lock();
+        writer10.getMutex().lock();
+
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
+
+        writer1.getMutex().unlock();
+        writer2.getMutex().unlock();
+        writer3.getMutex().unlock();
+        writer4.getMutex().unlock();
+        writer5.getMutex().unlock();
+        writer6.getMutex().unlock();
+        writer7.getMutex().unlock();
+        writer8.getMutex().unlock();
+        writer9.getMutex().unlock();
         writer10.getMutex().unlock();
-        this->allow_resetting = true;
+
         this->wait_changes_was_delivered(30);
         this->changes_delivered.clear();
-        this->current_bytes_processed = 0;
     }
 
     {
-        this->current_bytes_processed = 10100;
-        this->allow_resetting = false;
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                get_current_bytes_processed()).WillRepeatedly(
-            ReturnPointee(&this->current_bytes_processed));
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                reset_current_bytes_processed()).WillRepeatedly([&]()
-                {
-                    if (this->allow_resetting)
-                    {
-                        this->current_bytes_processed = 0;
-                    }
-                });
         auto& call_change_writer1_1 = EXPECT_CALL(writer1,
                         deliver_sample_nts(&change_writer1_1, _, Ref(writer1.async_locator_selector_), _)).
                         WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
@@ -1160,130 +1051,92 @@ TEST_F(FlowControllerSchedulers, RoundRobin)
                 deliver_sample_nts(&change_writer10_3, _, Ref(writer10.async_locator_selector_), _)).
                 After(call_change_writer9_3).
                 WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
+
         writer1.getMutex().lock();
+        writer2.getMutex().lock();
+        writer3.getMutex().lock();
+        writer4.getMutex().lock();
+        writer5.getMutex().lock();
+        writer6.getMutex().lock();
+        writer7.getMutex().lock();
+        writer8.getMutex().lock();
+        writer9.getMutex().lock();
+        writer10.getMutex().lock();
+
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer10.getMutex().unlock();
-        writer1.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer10.getMutex().unlock();
-        writer1.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
+
+        writer1.getMutex().unlock();
+        writer2.getMutex().unlock();
+        writer3.getMutex().unlock();
+        writer4.getMutex().unlock();
+        writer5.getMutex().unlock();
+        writer6.getMutex().unlock();
+        writer7.getMutex().unlock();
+        writer8.getMutex().unlock();
+        writer9.getMutex().unlock();
         writer10.getMutex().unlock();
-        this->allow_resetting = true;
+
         this->wait_changes_was_delivered(30);
         this->changes_delivered.clear();
-        this->current_bytes_processed = 0;
     }
 
     // Register writers.
@@ -1304,52 +1157,52 @@ TEST_F(FlowControllerSchedulers, HighPriority)
     FlowControllerDescriptor flow_controller_descr;
     flow_controller_descr.max_bytes_per_period = 10200;
     flow_controller_descr.period_ms = 10;
-    FlowControllerImpl<FlowControllerLimitedAsyncPublishModeMock, FlowControllerHighPrioritySchedule> async(nullptr,
+    FlowControllerImpl<FlowControllerLimitedAsyncPublishMode, FlowControllerHighPrioritySchedule> async(nullptr,
             &flow_controller_descr, 0, ThreadSettings{});
     async.init();
 
     // Instantiate writers.
     Property priority_property;
-    BaseWriter writer1;
+    TestBaseWriter writer1;
     priority_property.name("fastdds.sfc.priority");
     priority_property.value("1");
-    writer1.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer2;
+    writer1.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer2;
     priority_property.value("2");
-    writer2.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer3;
+    writer2.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer3;
     priority_property.value("3");
-    writer3.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer4;
+    writer3.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer4;
     priority_property.value("4");
-    writer4.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer5;
+    writer4.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer5;
     priority_property.value("5");
-    writer5.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer6;
+    writer5.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer6;
     priority_property.value("6");
-    writer6.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer7;
+    writer6.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer7;
     priority_property.value("7");
-    writer7.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer8;
+    writer7.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer8;
     priority_property.value("8");
-    writer8.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer9;
+    writer8.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer9;
     priority_property.value("9");
-    writer9.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer10;
+    writer9.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer10;
     priority_property.value("10");
-    writer10.m_att.endpoint.properties.properties().push_back(priority_property);
+    writer10.getAttributes().properties.properties().push_back(priority_property);
 
     // Initialize callback to get info.
     auto send_functor = [&](
         CacheChange_t* change,
-        RTPSMessageGroup&,
-        LocatorSelectorSender&,
+        RTPSMessageGroup& group,
+        LocatorSelectorSender& sender,
         const std::chrono::time_point<std::chrono::steady_clock>&)
             {
-                this->current_bytes_processed += change->serializedPayload.length;
+                group.limitation()->add_sent_bytes_by_group(change->serializedPayload.length, sender);
                 {
                     std::unique_lock<std::mutex> lock(this->changes_delivered_mutex);
                     this->changes_delivered.push_back(change);
@@ -1432,19 +1285,6 @@ TEST_F(FlowControllerSchedulers, HighPriority)
 
 
     {
-        this->current_bytes_processed = 10100;
-        this->allow_resetting = false;
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                get_current_bytes_processed()).WillRepeatedly(
-            ReturnPointee(&this->current_bytes_processed));
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                reset_current_bytes_processed()).WillRepeatedly([&]()
-                {
-                    if (this->allow_resetting)
-                    {
-                        this->current_bytes_processed = 0;
-                    }
-                });
         auto& call_change_writer1_1 = EXPECT_CALL(writer1,
                         deliver_sample_nts(&change_writer1_1, _, Ref(writer1.async_locator_selector_), _)).
                         WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
@@ -1564,106 +1404,95 @@ TEST_F(FlowControllerSchedulers, HighPriority)
                 deliver_sample_nts(&change_writer10_3, _, Ref(writer10.async_locator_selector_), _)).
                 After(call_change_writer10_2).
                 WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
+
         writer1.getMutex().lock();
+        writer2.getMutex().lock();
+        writer3.getMutex().lock();
+        writer4.getMutex().lock();
+        writer5.getMutex().lock();
+        writer6.getMutex().lock();
+        writer7.getMutex().lock();
+        writer8.getMutex().lock();
+        writer9.getMutex().lock();
+        writer10.getMutex().lock();
+
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
+
+        writer1.getMutex().unlock();
+        writer2.getMutex().unlock();
+        writer3.getMutex().unlock();
+        writer4.getMutex().unlock();
+        writer5.getMutex().unlock();
+        writer6.getMutex().unlock();
+        writer7.getMutex().unlock();
+        writer8.getMutex().unlock();
+        writer9.getMutex().unlock();
         writer10.getMutex().unlock();
-        this->allow_resetting = true;
+
         this->wait_changes_was_delivered(30);
         this->changes_delivered.clear();
-        this->current_bytes_processed = 0;
     }
 
     {
-        this->current_bytes_processed = 10100;
-        this->allow_resetting = false;
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                get_current_bytes_processed()).WillRepeatedly(
-            ReturnPointee(&this->current_bytes_processed));
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                reset_current_bytes_processed()).WillRepeatedly([&]()
-                {
-                    if (this->allow_resetting)
-                    {
-                        this->current_bytes_processed = 0;
-                    }
-                });
         auto& call_change_writer1_1 = EXPECT_CALL(writer1,
                         deliver_sample_nts(&change_writer1_1, _, Ref(writer1.async_locator_selector_), _)).
                         WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
@@ -1783,130 +1612,92 @@ TEST_F(FlowControllerSchedulers, HighPriority)
                 deliver_sample_nts(&change_writer10_3, _, Ref(writer10.async_locator_selector_), _)).
                 After(call_change_writer10_2).
                 WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
+
         writer1.getMutex().lock();
+        writer2.getMutex().lock();
+        writer3.getMutex().lock();
+        writer4.getMutex().lock();
+        writer5.getMutex().lock();
+        writer6.getMutex().lock();
+        writer7.getMutex().lock();
+        writer8.getMutex().lock();
+        writer9.getMutex().lock();
+        writer10.getMutex().lock();
+
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer10.getMutex().unlock();
-        writer1.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer10.getMutex().unlock();
-        writer1.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
+
+        writer1.getMutex().unlock();
+        writer2.getMutex().unlock();
+        writer3.getMutex().unlock();
+        writer4.getMutex().unlock();
+        writer5.getMutex().unlock();
+        writer6.getMutex().unlock();
+        writer7.getMutex().unlock();
+        writer8.getMutex().unlock();
+        writer9.getMutex().unlock();
         writer10.getMutex().unlock();
-        this->allow_resetting = true;
+
         this->wait_changes_was_delivered(30);
         this->changes_delivered.clear();
-        this->current_bytes_processed = 0;
     }
 
     // Register writers.
@@ -1927,61 +1718,61 @@ TEST_F(FlowControllerSchedulers, PriorityWithReservation)
     FlowControllerDescriptor flow_controller_descr;
     flow_controller_descr.max_bytes_per_period = 102000;
     flow_controller_descr.period_ms = 10;
-    FlowControllerImpl<FlowControllerLimitedAsyncPublishModeMock,
+    FlowControllerImpl<FlowControllerLimitedAsyncPublishMode,
             FlowControllerPriorityWithReservationSchedule> async(nullptr,
             &flow_controller_descr, 0, ThreadSettings{});
     async.init();
 
     // Instantiate writers.
     Property priority_property;
-    BaseWriter writer1;
+    TestBaseWriter writer1;
     priority_property.name("fastdds.sfc.priority");
     priority_property.value("1");
-    writer1.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer2;
+    writer1.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer2;
     priority_property.value("2");
-    writer2.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer3;
+    writer2.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer3;
     priority_property.value("3");
-    writer3.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer4;
+    writer3.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer4;
     priority_property.value("4");
-    writer4.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer5;
+    writer4.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer5;
     priority_property.value("5");
-    writer5.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer6;
+    writer5.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer6;
     priority_property.value("6");
-    writer6.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer7;
+    writer6.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer7;
     priority_property.value("7");
-    writer7.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer8;
+    writer7.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer8;
     priority_property.value("8");
-    writer8.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer9;
+    writer8.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer9;
     priority_property.value("9");
-    writer9.m_att.endpoint.properties.properties().push_back(priority_property);
-    BaseWriter writer10;
+    writer9.getAttributes().properties.properties().push_back(priority_property);
+    TestBaseWriter writer10;
     priority_property.value("10");
-    writer10.m_att.endpoint.properties.properties().push_back(priority_property);
+    writer10.getAttributes().properties.properties().push_back(priority_property);
     Property reservation_property;
     reservation_property.name("fastdds.sfc.bandwidth_reservation");
     reservation_property.value("30");
-    writer10.m_att.endpoint.properties.properties().push_back(reservation_property);
+    writer10.getAttributes().properties.properties().push_back(reservation_property);
     reservation_property.value("20");
-    writer9.m_att.endpoint.properties.properties().push_back(reservation_property);
+    writer9.getAttributes().properties.properties().push_back(reservation_property);
     reservation_property.value("10");
-    writer8.m_att.endpoint.properties.properties().push_back(reservation_property);
+    writer8.getAttributes().properties.properties().push_back(reservation_property);
 
     // Initialize callback to get info.
     auto send_functor = [&](
         CacheChange_t* change,
-        RTPSMessageGroup&,
-        LocatorSelectorSender&,
+        RTPSMessageGroup& group,
+        LocatorSelectorSender& sender,
         const std::chrono::time_point<std::chrono::steady_clock>&)
             {
-                this->current_bytes_processed += change->serializedPayload.length;
+                group.limitation()->add_sent_bytes_by_group(change->serializedPayload.length, sender);
                 {
                     std::unique_lock<std::mutex> lock(this->changes_delivered_mutex);
                     this->changes_delivered.push_back(change);
@@ -2064,19 +1855,6 @@ TEST_F(FlowControllerSchedulers, PriorityWithReservation)
 
 
     {
-        this->current_bytes_processed = 101000;
-        this->allow_resetting = false;
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                get_current_bytes_processed()).WillRepeatedly(
-            ReturnPointee(&this->current_bytes_processed));
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                reset_current_bytes_processed()).WillRepeatedly([&]()
-                {
-                    if (this->allow_resetting)
-                    {
-                        this->current_bytes_processed = 0;
-                    }
-                });
         auto& call_change_writer8_1 = EXPECT_CALL(writer8,
                         deliver_sample_nts(&change_writer8_1, _, Ref(writer8.async_locator_selector_), _)).
                         WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
@@ -2196,108 +1974,97 @@ TEST_F(FlowControllerSchedulers, PriorityWithReservation)
                 deliver_sample_nts(&change_writer7_3, _, Ref(writer7.async_locator_selector_), _)).
                 After(call_change_writer7_2).
                 WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
+
         writer1.getMutex().lock();
+        writer2.getMutex().lock();
+        writer3.getMutex().lock();
+        writer4.getMutex().lock();
+        writer5.getMutex().lock();
+        writer6.getMutex().lock();
+        writer7.getMutex().lock();
+        writer8.getMutex().lock();
+        writer9.getMutex().lock();
+        writer10.getMutex().lock();
+
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
+
+        writer1.getMutex().unlock();
+        writer2.getMutex().unlock();
+        writer3.getMutex().unlock();
+        writer4.getMutex().unlock();
+        writer5.getMutex().unlock();
+        writer6.getMutex().unlock();
+        writer7.getMutex().unlock();
+        writer8.getMutex().unlock();
+        writer9.getMutex().unlock();
         writer10.getMutex().unlock();
-        this->allow_resetting = true;
+
         this->wait_changes_was_delivered(30);
         this->changes_delivered.clear();
-        this->current_bytes_processed = 0;
     }
 
     std::this_thread::sleep_for(std::chrono::milliseconds(10)); // Makes sure it start a new period.
 
     {
-        this->current_bytes_processed = 101000;
-        this->allow_resetting = false;
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                get_current_bytes_processed()).WillRepeatedly(
-            ReturnPointee(&this->current_bytes_processed));
-        EXPECT_CALL(*FlowControllerLimitedAsyncPublishModeMock::get_group(),
-                reset_current_bytes_processed()).WillRepeatedly([&]()
-                {
-                    if (this->allow_resetting)
-                    {
-                        this->current_bytes_processed = 0;
-                    }
-                });
         auto& call_change_writer8_1 = EXPECT_CALL(writer8,
                         deliver_sample_nts(&change_writer8_1, _, Ref(writer8.async_locator_selector_), _)).
                         WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
@@ -2417,133 +2184,95 @@ TEST_F(FlowControllerSchedulers, PriorityWithReservation)
                 deliver_sample_nts(&change_writer7_3, _, Ref(writer7.async_locator_selector_), _)).
                 After(call_change_writer7_2).
                 WillOnce(DoAll(send_functor, Return(DeliveryRetCode::DELIVERED)));
+
         writer1.getMutex().lock();
+        writer2.getMutex().lock();
+        writer3.getMutex().lock();
+        writer4.getMutex().lock();
+        writer5.getMutex().lock();
+        writer6.getMutex().lock();
+        writer7.getMutex().lock();
+        writer8.getMutex().lock();
+        writer9.getMutex().lock();
+        writer10.getMutex().lock();
+
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_1,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer10.getMutex().unlock();
-        writer1.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_2,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer10.getMutex().unlock();
-        writer1.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer1, &change_writer1_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer1.getMutex().unlock();
-        writer2.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer2, &change_writer2_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer2.getMutex().unlock();
-        writer3.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer3, &change_writer3_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer3.getMutex().unlock();
-        writer4.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer4, &change_writer4_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer4.getMutex().unlock();
-        writer5.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer5, &change_writer5_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer5.getMutex().unlock();
-        writer6.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer6, &change_writer6_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer6.getMutex().unlock();
-        writer7.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer7, &change_writer7_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer7.getMutex().unlock();
-        writer8.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer8, &change_writer8_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer8.getMutex().unlock();
-        writer9.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer9, &change_writer9_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
-        writer9.getMutex().unlock();
-        writer10.getMutex().lock();
         ASSERT_TRUE(async.add_new_sample(&writer10, &change_writer10_3,
                 std::chrono::steady_clock::now() + std::chrono::hours(24)));
+
+        writer1.getMutex().unlock();
+        writer2.getMutex().unlock();
+        writer3.getMutex().unlock();
+        writer4.getMutex().unlock();
+        writer5.getMutex().unlock();
+        writer6.getMutex().unlock();
+        writer7.getMutex().unlock();
+        writer8.getMutex().unlock();
+        writer9.getMutex().unlock();
         writer10.getMutex().unlock();
-        this->allow_resetting = true;
+
         this->wait_changes_was_delivered(30);
         this->changes_delivered.clear();
-        this->current_bytes_processed = 0;
     }
 
-    // Register writers.
+    //Unregister writers.
     async.unregister_writer(&writer1);
     async.unregister_writer(&writer2);
     async.unregister_writer(&writer3);

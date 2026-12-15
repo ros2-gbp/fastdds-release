@@ -20,6 +20,7 @@
 #ifndef _TEST_BLACKBOX_PUBSUBWRITER_HPP_
 #define _TEST_BLACKBOX_PUBSUBWRITER_HPP_
 
+#include <atomic>
 #include <condition_variable>
 #include <list>
 #include <map>
@@ -67,6 +68,14 @@ using eprosima::fastdds::rtps::BuiltinTransportsOptions;
 template<class TypeSupport>
 class PubSubWriter
 {
+public:
+
+    typedef std::function<bool (
+                        const eprosima::fastdds::dds::SubscriptionBuiltinTopicData& reader_info,
+                        const eprosima::fastdds::dds::PublicationBuiltinTopicData& writer_info)> EndpointMatchingFunctor;
+
+private:
+
     class ParticipantListener : public eprosima::fastdds::dds::DomainParticipantListener
     {
     public:
@@ -162,6 +171,19 @@ class PubSubWriter
             {
                 writer_.remove_writer_info(info);
             }
+        }
+
+        bool should_endpoints_match(
+                const eprosima::fastdds::dds::DomainParticipant*,
+                const eprosima::fastdds::dds::SubscriptionBuiltinTopicData& reader_info,
+                const eprosima::fastdds::dds::PublicationBuiltinTopicData& writer_info) override
+        {
+            if (writer_.onEndpointMatching_ != nullptr)
+            {
+                return writer_.onEndpointMatching_(reader_info, writer_info);
+            }
+
+            return true;
         }
 
     private:
@@ -367,6 +389,7 @@ public:
 
     eprosima::fastdds::dds::DataWriter& get_native_writer() const
     {
+        EXPECT_NE(datawriter_, nullptr);
         return *datawriter_;
     }
 
@@ -452,14 +475,40 @@ public:
             }
             if (datawriter_ == nullptr)
             {
-                datawriter_ = publisher_->create_datawriter(topic_, datawriter_qos_, &listener_, status_mask_);
+                if (nullptr == context_.get())
+                {
+                    datawriter_ = publisher_->create_datawriter(topic_, datawriter_qos_, &listener_, status_mask_);
+                }
+                else
+                {
+                    // Ensure the datawriter is created disabled so that the context can be set before enabling it.
+                    auto pub_qos = publisher_->get_qos();
+                    bool was_auto_enable = pub_qos.entity_factory().autoenable_created_entities;
+                    if (was_auto_enable)
+                    {
+                        pub_qos.entity_factory().autoenable_created_entities = false;
+                        publisher_->set_qos(pub_qos);
+                    }
+                    // Create the datawriter disabled and set the context.
+                    datawriter_ = publisher_->create_datawriter(topic_, datawriter_qos_, &listener_, status_mask_);
+                    if (datawriter_ != nullptr)
+                    {
+                        datawriter_->set_type_support_context(context_);
+                        if (was_auto_enable)
+                        {
+                            pub_qos.entity_factory().autoenable_created_entities = true;
+                            publisher_->set_qos(pub_qos);
+                            datawriter_->enable();
+                        }
+                    }
+                }
             }
 
             if (datawriter_ != nullptr)
             {
                 datawriter_guid_ = datawriter_->guid();
-                std::cout << "Created datawriter " << datawriter_guid_ << " for topic " <<
-                    topic_name_ << std::endl;
+                std::cout << "Created datawriter " << datawriter_guid_ << " for topic "
+                          << topic_name_ << std::endl;
 
                 initialized_ = datawriter_->is_enabled();
             }
@@ -522,13 +571,25 @@ public:
 
     void send(
             std::list<type>& msgs,
-            uint32_t milliseconds = 0)
+            uint32_t milliseconds = 0,
+            eprosima::fastdds::rtps::WriteParams* write_params = nullptr)
     {
         auto it = msgs.begin();
 
         while (it != msgs.end())
         {
-            if (eprosima::fastdds::dds::RETCODE_OK == datawriter_->write((void*)&(*it)))
+            auto ret = eprosima::fastdds::dds::RETCODE_OK;
+
+            if (nullptr != write_params)
+            {
+                ret = datawriter_->write((void*)&(*it), *write_params);
+            }
+            else
+            {
+                ret = datawriter_->write((void*)&(*it));
+            }
+
+            if (eprosima::fastdds::dds::RETCODE_OK == ret)
             {
                 default_send_print<type>(*it);
                 it = msgs.erase(it);
@@ -565,10 +626,20 @@ public:
     }
 
     bool send_sample(
-            type& msg)
+            type& msg,
+            eprosima::fastdds::rtps::WriteParams* write_params = nullptr)
     {
         default_send_print(msg);
-        return (eprosima::fastdds::dds::RETCODE_OK == datawriter_->write((void*)&msg));
+        auto ret = eprosima::fastdds::dds::RETCODE_OK;
+        if (write_params != nullptr)
+        {
+            ret = datawriter_->write((void*)&msg, *write_params);
+        }
+        else
+        {
+            ret = datawriter_->write((void*)&msg);
+        }
+        return (eprosima::fastdds::dds::RETCODE_OK == ret);
     }
 
     eprosima::fastdds::dds::ReturnCode_t send_sample(
@@ -904,6 +975,12 @@ public:
             eprosima::fastdds::rtps::ParticipantDiscoveryStatus)> f)
     {
         onDiscovery_ = f;
+    }
+
+    void set_should_endpoints_match_function(
+            EndpointMatchingFunctor f)
+    {
+        onEndpointMatching_ = f;
     }
 
     /*** Function to change QoS ***/
@@ -1675,6 +1752,13 @@ public:
         return *this;
     }
 
+    PubSubWriter& transport_priority(
+            int32_t prio)
+    {
+        datawriter_qos_.transport_priority().value = prio;
+        return *this;
+    }
+
     const std::string& topic_name() const
     {
         return topic_name_;
@@ -1737,6 +1821,7 @@ public:
 
     unsigned int get_participants_matched() const
     {
+        std::lock_guard<std::mutex> lock(mutexDiscovery_);
         return participant_matched_;
     }
 
@@ -1878,37 +1963,50 @@ public:
         return *this;
     }
 
+    PubSubWriter& context(
+            const std::shared_ptr<eprosima::fastdds::dds::TopicDataType::Context>& context)
+    {
+        context_ = context;
+        return *this;
+    }
+
     eprosima::fastdds::dds::TypeSupport get_type_support()
     {
         return type_;
+    }
+
+    eprosima::fastdds::dds::ReturnCode_t set_sample_prefilter(
+            std::shared_ptr<eprosima::fastdds::dds::IContentFilter> prefilter)
+    {
+        return datawriter_->set_sample_prefilter(prefilter);
     }
 
 protected:
 
     void participant_matched()
     {
-        std::unique_lock<std::mutex> lock(mutexDiscovery_);
+        std::lock_guard<std::mutex> lock(mutexDiscovery_);
         ++participant_matched_;
         cv_.notify_one();
     }
 
     void participant_unmatched()
     {
-        std::unique_lock<std::mutex> lock(mutexDiscovery_);
+        std::lock_guard<std::mutex> lock(mutexDiscovery_);
         --participant_matched_;
         cv_.notify_one();
     }
 
     void matched()
     {
-        std::unique_lock<std::mutex> lock(mutexDiscovery_);
+        std::lock_guard<std::mutex> lock(mutexDiscovery_);
         ++matched_;
         cv_.notify_one();
     }
 
     void unmatched()
     {
-        std::unique_lock<std::mutex> lock(mutexDiscovery_);
+        std::lock_guard<std::mutex> lock(mutexDiscovery_);
         --matched_;
         cv_.notify_one();
     }
@@ -2140,12 +2238,13 @@ protected:
     eprosima::fastdds::dds::DataWriter* datawriter_;
     eprosima::fastdds::dds::DataWriterQos datawriter_qos_;
     eprosima::fastdds::dds::StatusMask status_mask_;
+    std::shared_ptr<eprosima::fastdds::dds::TopicDataType::Context> context_;
     std::string topic_name_;
     eprosima::fastdds::rtps::GUID_t participant_guid_;
     eprosima::fastdds::rtps::GUID_t datawriter_guid_;
     bool initialized_;
     bool use_domain_id_from_profile_;
-    std::mutex mutexDiscovery_;
+    mutable std::mutex mutexDiscovery_;
     std::condition_variable cv_;
     std::atomic<unsigned int> matched_;
     unsigned int participant_matched_;
@@ -2164,6 +2263,7 @@ protected:
 
     std::function<bool(const eprosima::fastdds::rtps::ParticipantBuiltinTopicData& info,
             eprosima::fastdds::rtps::ParticipantDiscoveryStatus status)> onDiscovery_;
+    EndpointMatchingFunctor onEndpointMatching_;
 
     //! A mutex for liveliness
     std::mutex liveliness_mutex_;
@@ -2224,7 +2324,7 @@ protected:
             waitset_.attach_condition(writer_.datawriter_->get_statuscondition());
             waitset_.attach_condition(guard_condition_);
 
-            std::unique_lock<std::mutex> lock(mutex_);
+            std::lock_guard<std::mutex> lock(mutex_);
             if (nullptr == thread_)
             {
                 running_ = true;
@@ -2356,10 +2456,10 @@ protected:
         eprosima::fastdds::dds::GuardCondition guard_condition_;
 
         //! The number of times deadline was missed
-        unsigned int times_deadline_missed_ = 0;
+        std::atomic<unsigned int> times_deadline_missed_ {0};
 
         //! The number of times liveliness was lost
-        unsigned int times_liveliness_lost_ = 0;
+        std::atomic<unsigned int> times_liveliness_lost_ {0};
 
         //! The timeout for the wait operation
         eprosima::fastdds::dds::Duration_t timeout_;
@@ -2411,8 +2511,8 @@ public:
                 initialized_ = datawriter_->is_enabled();
                 if (initialized_)
                 {
-                    std::cout << "Created datawriter " << datawriter_->guid() << " for topic " <<
-                        topic_name_ << std::endl;
+                    std::cout << "Created datawriter " << datawriter_->guid() << " for topic "
+                              << topic_name_ << std::endl;
 
                     // Set the desired status condition mask and start the waitset thread
                     datawriter_->get_statuscondition().set_enabled_statuses(status_mask_);

@@ -4999,17 +4999,6 @@ TEST(Security, participant_stateless_secure_writer_pool_change_is_removed_upon_a
     EXPECT_EQ(0u, n_logs);
 }
 
-void blackbox_security_init()
-{
-    certs_path = std::getenv("CERTS_PATH");
-
-    if (certs_path == nullptr)
-    {
-        std::cout << "Cannot get enviroment variable CERTS_PATH" << std::endl;
-        exit(-1);
-    }
-}
-
 /**
  * This test serves as a regression test for several security advisories related to malicious
  * datagrams received by a participant with security enabled.
@@ -5460,7 +5449,7 @@ TEST(Security, RemoveParticipantAfterIdentityCertificateExpires)
     // B's reader had one matched writer (A); C was a pure reader so B's count stays at one.
     ASSERT_EQ(pubsub_reader->get_matched(), 1u);
     // C's reader had one matched writer (A); after revocation it should have zero.
-    ASSERT_EQ(expiring_reader->get_matched(), 0u);
+    ASSERT_EQ(expiring_reader->get_matched(), 0);
 
     //! 12. After rekey, A and B must still be matched and able to exchange data.
     ASSERT_TRUE(pubsub_writer->is_matched());
@@ -6210,7 +6199,6 @@ TEST(Security, DatagramInjection_24565_gmac_body_length_oob)
     reader.destroy();
     writer.destroy();
 }
-
 
 #ifdef INSTANTIATE_TEST_SUITE_P
 #define GTEST_INSTANTIATE_TEST_MACRO(x, y, z, w) INSTANTIATE_TEST_SUITE_P(x, y, z, w)

@@ -36,11 +36,11 @@
 #include <fastdds/rtps/participant/RTPSParticipant.hpp>
 #include <fastdds/rtps/RTPSDomain.hpp>
 
+#include <rtps/domain/RTPSDomainImpl.hpp>
 #include <rtps/flowcontrol/FlowController.hpp>
 #include <rtps/messages/MessageReceiver.h>
 #include <rtps/messages/RTPSMessageCreator.hpp>
 #include <rtps/reader/StatelessReader.hpp>
-#include <rtps/RTPSDomainImpl.hpp>
 #include <rtps/writer/BaseWriter.hpp>
 #include <rtps/writer/DeliveryRetCode.hpp>
 #include <rtps/writer/LocatorSelectorSender.hpp>
@@ -280,11 +280,6 @@ public:
 
 #endif // ifdef FASTDDS_STATISTICS
 
-    void update_attributes(
-            const WriterAttributes&) override
-    {
-    }
-
     bool matched_reader_add_edp(
             const ReaderProxyData&) override
     {
@@ -357,7 +352,7 @@ protected:
         participant_ = RTPSDomain::createParticipant(0, false, part_attrs, nullptr);
         ASSERT_NE(nullptr, participant_);
 
-        participant_impl_ = RTPSDomainImpl::find_local_participant(participant_->getGuid());
+        participant_impl_ = RTPSDomainImpl::get_instance()->find_participant(participant_->getGuid());
         ASSERT_NE(nullptr, participant_impl_);
 
         local_prefix_ = participant_->getGuid().guidPrefix;

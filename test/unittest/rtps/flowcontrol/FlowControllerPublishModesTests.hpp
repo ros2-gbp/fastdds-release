@@ -1,6 +1,7 @@
 #ifndef _UNITTEST_RTPS_FLOWCONTROL_FLOWCONTROLLERPUBLISHMODESTESTS_HPP_
 #define _UNITTEST_RTPS_FLOWCONTROL_FLOWCONTROLLERPUBLISHMODESTESTS_HPP_
 
+#include <mock/rtps/writer/BaseWriterMock.hpp>
 #include <rtps/flowcontrol/FlowControllerImpl.hpp>
 #include <fastdds/rtps/flowcontrol/FlowControllerDescriptor.hpp>
 
@@ -29,7 +30,6 @@ protected:
     void TearDown() override
     {
         changes_delivered.clear();
-        current_bytes_processed = 0;
     }
 
     void wait_changes_was_delivered(
@@ -49,8 +49,6 @@ protected:
     std::mutex changes_delivered_mutex;
 
     std::condition_variable number_changes_delivered_cv;
-
-    uint32_t current_bytes_processed = 0;
 };
 
 using Schedulers = ::testing::Types<eprosima::fastdds::rtps::FlowControllerFifoSchedule,

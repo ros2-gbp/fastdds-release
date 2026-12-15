@@ -221,7 +221,7 @@ TEST(PublisherTests, ChangeDefaultDataWriterQos)
     // .reliability
     qos.reliability().kind = eprosima::fastdds::dds::RELIABLE_RELIABILITY_QOS;
     qos.reliability().max_blocking_time.seconds = 100;
-    qos.reliability().max_blocking_time.nanosec = 1u;
+    qos.reliability().max_blocking_time.nanosec = 1;
     // .destination_order
     qos.destination_order().kind = eprosima::fastdds::dds::BY_RECEPTION_TIMESTAMP_DESTINATIONORDER_QOS;
     // .history
@@ -325,7 +325,7 @@ TEST(PublisherTests, ChangeDefaultDataWriterQos)
     EXPECT_EQ(50, wqos.resource_limits().allocated_samples);
     EXPECT_EQ(2, wqos.resource_limits().extra_samples);
     // .transport_priority
-    EXPECT_EQ(10u, wqos.transport_priority().value);
+    EXPECT_EQ(10, wqos.transport_priority().value);
     // .lifespan
     EXPECT_EQ(10, wqos.lifespan().duration.seconds);
     EXPECT_EQ(33u, wqos.lifespan().duration.nanosec);
@@ -397,9 +397,9 @@ TEST(PublisherTests, ChangeDefaultDataWriterQos)
     EXPECT_EQ(2, wqos.endpoint().entity_id);
     EXPECT_EQ(eprosima::fastdds::rtps::PREALLOCATED_WITH_REALLOC_MEMORY_MODE, wqos.endpoint().history_memory_policy);
     // . writer_resource_limits
-    EXPECT_EQ(30, wqos.writer_resource_limits().matched_subscriber_allocation.initial);
-    EXPECT_EQ(300, wqos.writer_resource_limits().matched_subscriber_allocation.maximum);
-    EXPECT_EQ(400, wqos.writer_resource_limits().matched_subscriber_allocation.increment);
+    EXPECT_EQ(30ul, wqos.writer_resource_limits().matched_subscriber_allocation.initial);
+    EXPECT_EQ(300ul, wqos.writer_resource_limits().matched_subscriber_allocation.maximum);
+    EXPECT_EQ(400ul, wqos.writer_resource_limits().matched_subscriber_allocation.increment);
     // . data_sharing
     EXPECT_EQ(eprosima::fastdds::dds::ON, wqos.data_sharing().kind());
     EXPECT_EQ(0, wqos.data_sharing().shm_directory().compare("/"));

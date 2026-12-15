@@ -73,7 +73,7 @@ SubscriberApp::SubscriberApp(
     uint32_t max_samples = samples_;
     if (max_samples == 0)
     {
-        max_samples = DATAREADER_QOS_DEFAULT.resource_limits().max_samples_per_instance;
+        max_samples = CLIParser::DEFAULT_HISTORY_DEPTH;
     }
 
     // Transport default definitions
@@ -257,8 +257,8 @@ void SubscriberApp::on_data_available(
                 const DeliveryMechanisms& delivery_mechanisms_ = delivery_mechanisms_sequence[i];
 
                 received_samples_++;
-                std::cout << "Sample: '" << delivery_mechanisms_.message().data() << "' with index: '" <<
-                    delivery_mechanisms_.index() << "' RECEIVED" << std::endl;
+                std::cout << "Sample: '" << delivery_mechanisms_.message().data() << "' with index: '"
+                          << delivery_mechanisms_.index() << "' RECEIVED" << std::endl;
                 if ((samples_ > 0) && (received_samples_ >= samples_))
                 {
                     stop();

@@ -68,7 +68,7 @@ struct ReadTakeCommand
             bool loop_for_data)
         : type_(reader.type_)
         , loan_manager_(reader.loan_manager_)
-        , history_(reader.history_)
+        , history_(*reader.history_)
         , reader_(reader.reader_)
         , info_pool_(reader.sample_info_pool_)
         , sample_pool_(reader.sample_pool_)
@@ -80,6 +80,7 @@ struct ReadTakeCommand
         , handle_(instance->first)
         , single_instance_(single_instance)
         , loop_for_data_(loop_for_data)
+        , type_support_context_(reader.type_support_context_)
     {
         assert(0 <= remaining_samples_);
 
@@ -183,6 +184,18 @@ struct ReadTakeCommand
             ++it;
         }
 
+        // Check if there is a state notification sample available
+        if (!finished_ && instance_->second->has_state_notification_sample)
+        {
+            // Add sample and info to collections
+            bool deserialization_error = false;
+            bool added = add_sample(nullptr, deserialization_error);
+            if (added && take_samples)
+            {
+                instance_->second->has_state_notification_sample = false;
+            }
+        }
+
         if (current_slot_ > first_slot)
         {
             history_.instance_viewed_nts(instance_->second);
@@ -250,6 +263,8 @@ struct ReadTakeCommand
         info.sample_identity.writer_guid(item->writerGUID);
         info.sample_identity.sequence_number(item->sequenceNumber);
         info.related_sample_identity = item->write_params.sample_identity();
+        info.has_more_replies = item->write_params.has_more_replies();
+        info.original_writer_info = item->write_params.original_writer_info();
 
         info.valid_data = true;
 
@@ -264,6 +279,40 @@ struct ReadTakeCommand
             default:
                 break;
         }
+    }
+
+    /**
+     * @brief Generate SampleInfo for an instance without data.
+     *
+     * @param[out]  info             SampleInfo to fill.
+     * @param[in]   instance_handle  Handle of the instance.
+     * @param[in]   instance         DataReaderInstance information.
+     */
+    static void generate_instance_info(
+            SampleInfo& info,
+            const InstanceHandle_t& instance_handle,
+            const DataReaderInstance& instance)
+    {
+        fastdds::rtps::Time_t current_time;
+        fastdds::rtps::Time_t::now(current_time);
+
+        info.sample_state = NOT_READ_SAMPLE_STATE;
+        info.instance_state = instance.instance_state;
+        info.view_state = instance.view_state;
+        info.disposed_generation_count = instance.disposed_generation_count;
+        info.no_writers_generation_count = instance.no_writers_generation_count;
+        info.sample_rank = 0;
+        info.generation_rank = 0;
+        info.absolute_generation_rank = 0;
+        info.source_timestamp = current_time;
+        info.reception_timestamp = current_time;
+        info.instance_handle = instance_handle;
+        info.publication_handle = InstanceHandle_t{};
+
+        info.sample_identity = rtps::SampleIdentity{};
+        info.related_sample_identity = rtps::SampleIdentity{};
+
+        info.valid_data = false;
     }
 
 private:
@@ -282,6 +331,7 @@ private:
     InstanceHandle_t handle_;
     bool single_instance_;
     bool loop_for_data_;
+    std::shared_ptr<TopicDataType::Context> type_support_context_;
 
     bool finished_ = false;
     ReturnCode_t return_value_ = RETCODE_NO_DATA;
@@ -373,7 +423,7 @@ private:
         if (data_values_.has_ownership())
         {
             // perform deserialization
-            return type_->deserialize(*payload, data_values_.buffer()[current_slot_]);
+            return type_->deserialize_ctx(type_support_context_, *payload, data_values_.buffer()[current_slot_]);
         }
         else
         {
@@ -397,7 +447,15 @@ private:
         }
 
         SampleInfo& info = sample_infos_[current_slot_];
-        generate_info(info, *instance_->second, item);
+        const DataReaderInstance& instance = *instance_->second;
+        if (item)
+        {
+            generate_info(info, instance, item);
+        }
+        else
+        {
+            generate_instance_info(info, instance_->first, instance);
+        }
     }
 
     bool check_datasharing_validity(

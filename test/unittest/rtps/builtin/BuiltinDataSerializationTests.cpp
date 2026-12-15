@@ -1376,7 +1376,7 @@ TEST(BuiltinDataSerializationTests, safe_dds_signature_parsing)
         EXPECT_NO_THROW(EXPECT_TRUE(out.read_from_cdr_message(&msg, true, network, false, {1, 1})));
     }
 
-#endif  // if HAVE_SECURITY
+#endif  // HAVE_SECURITY
 
 }
 
@@ -2144,7 +2144,7 @@ TEST(BuiltinDataSerializationTests, contentfilterproperty_interoperability)
     ASSERT_EQ("Square", out.content_filter.related_topic_name.to_string());
     ASSERT_EQ("DDSSQL", out.content_filter.filter_class_name.to_string());
     ASSERT_EQ("x > %0 and x < %1 and y > %2 and y < %3", out.content_filter.filter_expression);
-    ASSERT_EQ(4, out.content_filter.expression_parameters.size());
+    ASSERT_EQ(4u, out.content_filter.expression_parameters.size());
     ASSERT_EQ("100", out.content_filter.expression_parameters[0].to_string());
     ASSERT_EQ("200", out.content_filter.expression_parameters[1].to_string());
     ASSERT_EQ("100", out.content_filter.expression_parameters[2].to_string());
@@ -2209,7 +2209,7 @@ TEST(BuiltinDataSerializationTests, contentfilterproperty_max_parameter_check)
         msg.pos = 0;
         EXPECT_TRUE(out.read_from_cdr_message(&msg));
 
-        ASSERT_EQ(100, out.content_filter.expression_parameters.size());
+        ASSERT_EQ(100u, out.content_filter.expression_parameters.size());
 
         CDRMessage_t msg_fault(5000);
         EXPECT_TRUE(fastdds::dds::ParameterList::writeEncapsulationToCDRMsg(&msg_fault));
@@ -2791,9 +2791,9 @@ TEST(BuiltinDataSerializationTests, deserialization_of_big_parameters)
             ParticipantProxyData out({});
             EXPECT_NO_THROW(
                 if (!out.read_from_cdr_message(&msg, true, network, false))
-                        {
-                            failed_for_data_p.insert(pid);
-                        }
+                {
+                    failed_for_data_p.insert(pid);
+                }
                 );
         }
 
@@ -2808,9 +2808,9 @@ TEST(BuiltinDataSerializationTests, deserialization_of_big_parameters)
             WriterProxyData out(max_unicast_locators, max_multicast_locators, limits);
             EXPECT_NO_THROW(
                 if (!out.read_from_cdr_message(&msg))
-                        {
-                            failed_for_data_w.insert(pid);
-                        }
+                {
+                    failed_for_data_w.insert(pid);
+                }
                 );
         }
 
@@ -2825,9 +2825,9 @@ TEST(BuiltinDataSerializationTests, deserialization_of_big_parameters)
             ReaderProxyData out(max_unicast_locators, max_multicast_locators, limits);
             EXPECT_NO_THROW(
                 if (!out.read_from_cdr_message(&msg))
-                        {
-                            failed_for_data_r.insert(pid);
-                        }
+                {
+                    failed_for_data_r.insert(pid);
+                }
                 );
         }
     }
@@ -3517,6 +3517,51 @@ TEST(BuiltinDataSerializationTests, optional_qos_extensions_participant)
     EXPECT_TRUE(out.read_from_cdr_message(&msg, true, network, false, c_VendorId_eProsima));
 
     ASSERT_EQ(in.wire_protocol.value(), out.wire_protocol.value());
+}
+
+/*!
+ * This test checks that a correct Reader/WriterProxyData is obtained
+ * when having a related_datareader/writer set.
+ */
+TEST(BuiltinDataSerializationTests, rpc_related_entity)
+{
+    WriterProxyData wpd_in(max_unicast_locators, max_multicast_locators), wpd_out(max_unicast_locators,
+            max_multicast_locators);
+    ReaderProxyData rpd_in(max_unicast_locators, max_multicast_locators), rpd_out(max_unicast_locators,
+            max_multicast_locators);
+
+    // These fields cannot be empty
+    wpd_in.topic_name = "TEST";
+    wpd_in.type_name = "TestType";
+    rpd_in.topic_name = "TEST";
+    rpd_in.type_name = "TestType";
+
+    // Fill related entities
+    std::istringstream("44.53.00.5f.45.60.52.4f.53.49.7c.41") >> wpd_in.related_datareader_key.guidPrefix;
+    wpd_in.related_datareader_key.entityId.value[2] = 1;
+    wpd_in.related_datareader_key.entityId.value[3] = 3;
+    std::istringstream("44.53.00.45.52.1A.52.4f.53.49.7c.41") >> rpd_in.related_datawriter_key.guidPrefix;
+    rpd_in.related_datawriter_key.entityId.value[2] = 1;
+    rpd_in.related_datawriter_key.entityId.value[3] = 4;
+
+    // Perform serialization
+    uint32_t wpd_msg_size = wpd_in.get_serialized_size(true);
+    CDRMessage_t wpd_msg(wpd_msg_size);
+    EXPECT_TRUE(wpd_in.write_to_cdr_message(&wpd_msg, true));
+
+    uint32_t rpd_msg_size = rpd_in.get_serialized_size(true);
+    CDRMessage_t rpd_msg(rpd_msg_size);
+    EXPECT_TRUE(rpd_in.write_to_cdr_message(&rpd_msg, true));
+
+    // Perform deserialization
+    wpd_msg.pos = 0;
+    EXPECT_TRUE(wpd_out.read_from_cdr_message(&wpd_msg, c_VendorId_eProsima));
+    rpd_msg.pos = 0;
+    EXPECT_TRUE(rpd_out.read_from_cdr_message(&rpd_msg, c_VendorId_eProsima));
+
+    // Check that the related entities are correctly set
+    ASSERT_EQ(wpd_out.related_datareader_key, wpd_in.related_datareader_key);
+    ASSERT_EQ(rpd_out.related_datawriter_key, rpd_in.related_datawriter_key);
 }
 
 // Regression test for redmine issue #24419.

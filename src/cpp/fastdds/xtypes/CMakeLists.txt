@@ -12,20 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-#{{{ Interface library for grouping the Dynamic Language Binding source code.
+#{{{ Unit grouping the XTypes source code.
+# The Dynamic Language Binding and the TypeObject Representation depend on each other, so they are a single unit.
 
-#{{{ API
-
-add_library(fastdds-xtypes-dynamic-types-api INTERFACE)
-
-add_library(fastdds::xtypes::dynamic-types::api ALIAS fastdds-xtypes-dynamic-types-api)
-
-target_compile_features(fastdds-xtypes-dynamic-types-api INTERFACE cxx_std_11)
-
-target_sources(fastdds-xtypes-dynamic-types-api INTERFACE
+fastdds_add_unit(xtypes
+    SOURCES
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/dynamic_types/AnnotationDescriptor.hpp
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/dynamic_types/DynamicData.hpp
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/dynamic_types/DynamicDataFactory.hpp
+    ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/dynamic_types/DynamicPubSubType.hpp
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/dynamic_types/DynamicType.hpp
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/dynamic_types/DynamicTypeBuilder.hpp
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/dynamic_types/DynamicTypeBuilderFactory.hpp
@@ -41,29 +36,15 @@ target_sources(fastdds-xtypes-dynamic-types-api INTERFACE
 
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/utils.hpp
 
-    dynamic_types/DynamicDataFactory.cpp
-    dynamic_types/DynamicTypeBuilderFactory.cpp
-    )
-
-#}}}
-
-#{{{ Implementation
-
-add_library(fastdds-xtypes-dynamic-types-impl INTERFACE)
-
-add_library(fastdds::xtypes::dynamic-types::impl ALIAS fastdds-xtypes-dynamic-types-impl)
-
-target_compile_features(fastdds-xtypes-dynamic-types-impl INTERFACE cxx_std_11)
-
-target_sources(fastdds-xtypes-dynamic-types-impl INTERFACE
-    ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/dynamic_types/DynamicPubSubType.hpp
     dynamic_types/AnnotationDescriptorImpl.cpp
     dynamic_types/AnnotationDescriptorImpl.hpp
+    dynamic_types/DynamicDataFactory.cpp
     dynamic_types/DynamicDataImpl.cpp
     dynamic_types/DynamicDataImpl.hpp
     dynamic_types/DynamicDataFactoryImpl.cpp
     dynamic_types/DynamicDataFactoryImpl.hpp
     dynamic_types/DynamicPubSubType.cpp
+    dynamic_types/DynamicTypeBuilderFactory.cpp
     dynamic_types/DynamicTypeImpl.cpp
     dynamic_types/DynamicTypeImpl.hpp
     dynamic_types/DynamicTypeBuilderImpl.cpp
@@ -82,24 +63,10 @@ target_sources(fastdds-xtypes-dynamic-types-impl INTERFACE
     serializers/idl/dynamic_type_idl.hpp
     serializers/json/dynamic_data_json.cpp
     serializers/json/dynamic_data_json.hpp
+    serializers/json/json_dynamic_data.cpp
+    serializers/json/json_dynamic_data.hpp
     utils.cpp
-    )
 
-target_link_libraries(fastdds-xtypes-dynamic-types-impl INTERFACE fastdds-xtypes-dynamic-types-api)
-
-#}}}
-
-#}}}
-
-#{{{ Interface library for grouping the TypeObject Representation source code.
-
-add_library(fastdds-xtypes-type-representation INTERFACE)
-
-add_library(fastdds::xtypes::type-representation ALIAS fastdds-xtypes-type-representation)
-
-target_compile_features(fastdds-xtypes-type-representation INTERFACE cxx_std_11)
-
-target_sources(fastdds-xtypes-type-representation INTERFACE
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/exception/Exception.hpp
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/type_representation/ITypeObjectRegistry.hpp
     ${PROJECT_SOURCE_DIR}/include/fastdds/dds/xtypes/type_representation/TypeObject.hpp
@@ -116,6 +83,19 @@ target_sources(fastdds-xtypes-type-representation INTERFACE
     type_representation/TypeObjectRegistry.cpp
     type_representation/TypeObjectRegistry.hpp
     type_representation/TypeObjectUtils.cpp
+    DEPENDS
+    log
+    rtps::basic
+    rtps::domain # RTPSDomainImpl::get_instance(), for the TypeObjectRegistry
+    rtps::history # On Windows, every object emits the exported inline History::find_change(), using find_change_nts()
+    time
+    utils::network
+    INCLUDE_DIRECTORIES
+    ${PROJECT_SOURCE_DIR}/thirdparty/taocpp-pegtl # Used by the IDL parser
+    LINK_LIBRARIES
+    PRIVATE
+    fastcdr
+    $<$<BOOL:${LINK_SSL}>:OpenSSL::SSL$<SEMICOLON>OpenSSL::Crypto$<$<BOOL:${WIN32}>:$<SEMICOLON>crypt32.lib>>
     )
 
 #}}}

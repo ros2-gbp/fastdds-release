@@ -46,22 +46,30 @@ using fastdds::RecursiveTimedMutex;
 
 static HistoryAttributes to_history_attributes(
         const TypeSupport& type,
+        const std::shared_ptr<TopicDataType::Context>& context,
         const DataReaderQos& qos)
 {
     auto initial_samples = qos.resource_limits().allocated_samples;
     auto max_samples = qos.resource_limits().max_samples;
 
     auto mempolicy = qos.endpoint().history_memory_policy;
-    auto payloadMaxSize = type->max_serialized_type_size + 3; // possible alignment
+    uint32_t type_max_size = type->max_serialized_type_size;
+    if (context)
+    {
+        type_max_size = type->get_max_serialized_size_ctx(context);
+    }
+    constexpr auto absolute_max = (std::numeric_limits<uint32_t>::max)();
+    uint32_t payloadMaxSize = (type_max_size > (absolute_max - 3u)) ? absolute_max : (type_max_size + 3u);
 
     return HistoryAttributes(mempolicy, payloadMaxSize, initial_samples, max_samples);
 }
 
 DataReaderHistory::DataReaderHistory(
         const TypeSupport& type,
+        const std::shared_ptr<TopicDataType::Context>& context,
         const TopicDescription& topic,
         const DataReaderQos& qos)
-    : ReaderHistory(to_history_attributes(type, qos))
+    : ReaderHistory(to_history_attributes(type, context, qos))
     , key_writers_allocation_(qos.reader_resource_limits().matched_publisher_allocation)
     , history_qos_(qos.history())
     , resource_limited_qos_(qos.resource_limits())
@@ -69,6 +77,7 @@ DataReaderHistory::DataReaderHistory(
     , type_name_(topic.get_type_name())
     , has_keys_(type->is_compute_key_provided)
     , type_(type.get())
+    , context_(context)
 {
     if (resource_limited_qos_.max_samples <= 0)
     {
@@ -154,7 +163,7 @@ DataReaderHistory::DataReaderHistory(
 #if HAVE_SECURITY
                         is_key_protected = mp_reader->getAttributes().security_attributes().is_key_protected;
 #endif // if HAVE_SECURITY
-                        return type_->compute_key(a_change->serializedPayload, a_change->instanceHandle,
+                        return type_->compute_key_ctx(context_, a_change->serializedPayload, a_change->instanceHandle,
                                        is_key_protected);
                     }
 
@@ -222,8 +231,14 @@ bool DataReaderHistory::received_change_keep_all(
 {
     if (!compute_key_for_change_fn_(a_change))
     {
-        // Store the sample temporally only in ReaderHistory. When completed it will be stored in DataReaderHistory too.
-        return add_to_reader_history_if_not_full(a_change, rejection_reason);
+        if (!a_change->is_fully_assembled())
+        {
+            // Store the sample temporally only in ReaderHistory. When completed it will be stored in SubscriberHistory too.
+            return add_to_reader_history_if_not_full(a_change, rejection_reason);
+        }
+
+        rejection_reason = REJECTED_BY_UNKNOWN_INSTANCE;
+        return false;
     }
 
     bool ret_value = false;
@@ -258,8 +273,14 @@ bool DataReaderHistory::received_change_keep_last(
 {
     if (!compute_key_for_change_fn_(a_change))
     {
-        // Store the sample temporally only in ReaderHistory. When completed it will be stored in SubscriberHistory too.
-        return add_to_reader_history_if_not_full(a_change, rejection_reason);
+        if (!a_change->is_fully_assembled())
+        {
+            // Store the sample temporally only in ReaderHistory. When completed it will be stored in SubscriberHistory too.
+            return add_to_reader_history_if_not_full(a_change, rejection_reason);
+        }
+
+        rejection_reason = REJECTED_BY_UNKNOWN_INSTANCE;
+        return false;
     }
 
     bool ret_value = false;
@@ -267,8 +288,7 @@ bool DataReaderHistory::received_change_keep_last(
     if (find_key(a_change->instanceHandle, vit))
     {
         DataReaderInstance::ChangeCollection& instance_changes = vit->second->cache_changes;
-        auto effective_depth = std::min(history_qos_.depth, resource_limited_qos_.max_samples_per_instance);
-        if (instance_changes.size() < static_cast<size_t>(effective_depth))
+        if (instance_changes.size() < static_cast<size_t>(history_qos_.depth))
         {
             ret_value = true;
         }
@@ -374,6 +394,13 @@ bool DataReaderHistory::get_first_untaken_info(
             }
 
             ReadTakeCommand::generate_info(info, *(it.second), instance_change);
+            return true;
+        }
+
+        if (it.second->has_state_notification_sample)
+        {
+            // Generate SampleInfo for state notification sample
+            ReadTakeCommand::generate_instance_info(info, it.first, *(it.second));
             return true;
         }
     }
@@ -669,7 +696,7 @@ void DataReaderHistory::check_and_remove_instance(
 {
     DataReaderInstance* instance = instance_info->second.get();
 
-    if (instance->cache_changes.empty())
+    if (instance->cache_changes.empty() && (false == instance->has_state_notification_sample))
     {
         if (InstanceStateKind::ALIVE_INSTANCE_STATE != instance->instance_state &&
                 instance->alive_writers.empty() &&
@@ -803,8 +830,7 @@ bool DataReaderHistory::completed_change_keep_last(
 {
     bool ret_value = false;
     DataReaderInstance::ChangeCollection& instance_changes = instance.cache_changes;
-    auto effective_depth = std::min(history_qos_.depth, resource_limited_qos_.max_samples_per_instance);
-    if (instance_changes.size() < static_cast<size_t>(effective_depth))
+    if (instance_changes.size() < static_cast<size_t>(history_qos_.depth))
     {
         ret_value = true;
     }
@@ -896,15 +922,26 @@ bool DataReaderHistory::update_instance_nts(
     return ret;
 }
 
-void DataReaderHistory::writer_not_alive(
+bool DataReaderHistory::writer_not_alive(
         const GUID_t& writer_guid)
 {
     std::lock_guard<RecursiveTimedMutex> guard(*getMutex());
 
+    bool ret_val = false;
+
     for (auto& it : instances_)
     {
+        bool had_notification_sample = it.second->has_state_notification_sample;
         it.second->writer_removed(counters_, writer_guid);
+        if (it.second->has_state_notification_sample && !had_notification_sample)
+        {
+            // Mark instance as data available
+            data_available_instances_[it.first] = it.second;
+            ret_val = true;
+        }
     }
+
+    return ret_val;
 }
 
 StateFilter DataReaderHistory::get_mask_status() const noexcept

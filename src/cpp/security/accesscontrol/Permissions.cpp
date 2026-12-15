@@ -633,9 +633,6 @@ static bool check_subject_name(
             {
                 if (rfc2253_string_compare(grant.subject_name, lih->cert_sn_rfc2253_))
                 {
-                    ah->grant = std::move(grant);
-                    returned_value = true;
-
                     // Remove rules not apply to my domain
                     auto iterator = grant.rules.begin();
                     while (iterator != grant.rules.end())
@@ -649,6 +646,10 @@ static bool check_subject_name(
                             ++iterator;
                         }
                     }
+
+                    // Store the grant only once it holds this domain's rules alone
+                    ah->grant = std::move(grant);
+                    returned_value = true;
 
                     break;
                 }
@@ -791,14 +792,17 @@ static bool generate_credentials_token(
     {
         try
         {
-            std::ifstream ifs(file.substr(7).c_str());
             Property property;
             property.name("dds.perm.cert");
-            property.value().assign((std::istreambuf_iterator<char>(ifs)),
-                    (std::istreambuf_iterator<char>()));
             property.propagate(true);
+
+            std::ifstream ifs(file.substr(7), std::ios::binary);
+            std::ostringstream oss;
+            oss << ifs.rdbuf();
+            property.value() = oss.str();
+            returned_value = static_cast<bool>(ifs);
+
             token.properties().push_back(std::move(property));
-            returned_value = true;
         }
         catch (std::exception&)
         {

@@ -139,7 +139,7 @@ namespace xmlparser {
 using namespace eprosima::fastdds::xml::detail;
 using namespace eprosima::fastdds::rtps;
 
-static XMLP_ret parseXMLOctetVector(
+XMLP_ret XMLParser::parseXMLOctetVector(
         tinyxml2::XMLElement* elem,
         std::vector<octet>& octet_vector,
         bool allow_empty)
@@ -1387,8 +1387,10 @@ XMLP_ret XMLParser::getXMLWriterQosPolicies(
                 <xs:element name="groupData" type="groupDataQosPolicyType" minOccurs="0"/>
                 <xs:element name="publishMode" type="publishModeQosPolicyType" minOccurs="0"/>
                 <xs:element name="data_sharing" type="dataSharingQosPolicyType" minOccurs="0"/>
+                <xs:element name="data_representation" type="dataRepresentationQosPolicyType" minOccurs="0"/>
                 <xs:element name="disablePositiveAcks" type="disablePositiveAcksQosPolicyType" minOccurs="0"/>
                 <xs:element name="disable_heartbeat_piggyback" type="boolType" minOccurs="0"/>
+                <xs:element name="transport_priority" type="boolType" minOccurs="0"/>
             </xs:all>
         </xs:complexType>
      */
@@ -1489,6 +1491,14 @@ XMLP_ret XMLParser::getXMLWriterQosPolicies(
                 return XMLP_ret::XML_ERROR;
             }
         }
+        else if (std::strcmp(name, DATA_REPRESENTATION) == 0)
+        {
+            // data representation
+            if (XMLP_ret::XML_OK != getXMLDataRepresentationQos(p_aux0, qos.representation, ident))
+            {
+                return XMLP_ret::XML_ERROR;
+            }
+        }
         else if (strcmp(name, OWNERSHIP) == 0)
         {
             //ownership
@@ -1537,6 +1547,14 @@ XMLP_ret XMLParser::getXMLWriterQosPolicies(
                 return XMLP_ret::XML_ERROR;
             }
         }
+        else if (strcmp(name, "transport_priority") == 0)
+        {
+            // transport_priority - int32
+            if (XMLP_ret::XML_OK != getXMLInt(p_aux0, &qos.transport_priority.value, ident))
+            {
+                return XMLP_ret::XML_ERROR;
+            }
+        }
         else
         {
             EPROSIMA_LOG_ERROR(XMLPARSER, "Invalid element found into 'writerQosPoliciesType'. Name: " << name);
@@ -1570,6 +1588,7 @@ XMLP_ret XMLParser::getXMLReaderQosPolicies(
                 <xs:element name="topicData" type="topicDataQosPolicyType" minOccurs="0"/>
                 <xs:element name="groupData" type="groupDataQosPolicyType" minOccurs="0"/>
                 <xs:element name="data_sharing" type="dataSharingQosPolicyType" minOccurs="0"/>
+                <xs:element name="data_representation" type="dataRepresentationQosPolicyType" minOccurs="0"/>
                 <xs:element name="disablePositiveAcks" type="disablePositiveAcksQosPolicyType" minOccurs="0"/>
             </xs:all>
         </xs:complexType>
@@ -1658,6 +1677,14 @@ XMLP_ret XMLParser::getXMLReaderQosPolicies(
         {
             //data sharing
             if (XMLP_ret::XML_OK != getXMLDataSharingQos(p_aux0, qos.data_sharing, ident))
+            {
+                return XMLP_ret::XML_ERROR;
+            }
+        }
+        else if (std::strcmp(name, DATA_REPRESENTATION) == 0)
+        {
+            // data representation
+            if (XMLP_ret::XML_OK != getXMLDataRepresentationQos(p_aux0, qos.representation, ident))
             {
                 return XMLP_ret::XML_ERROR;
             }
@@ -2334,8 +2361,9 @@ XMLP_ret XMLParser::getXMLDataSharingQos(
     if (max_domains != 0 && domain_ids.size() > static_cast<uint32_t>(max_domains))
     {
         EPROSIMA_LOG_ERROR(XMLPARSER, "Node 'data_sharing' defines a maximum of " << max_domains
-                                                                                  << " domain IDs but also define " << domain_ids.size() <<
-                " domain IDs");
+                                                                                  << " domain IDs but also define "
+                                                                                  << domain_ids.size()
+                                                                                  << " domain IDs");
         return XMLP_ret::XML_ERROR;
     }
 
@@ -2465,6 +2493,78 @@ XMLP_ret XMLParser::getXMLOwnershipQos(
         return XMLP_ret::XML_ERROR;
     }
 
+    return XMLP_ret::XML_OK;
+}
+
+XMLP_ret XMLParser::getXMLDataRepresentationQos(
+        tinyxml2::XMLElement* elem,
+        dds::DataRepresentationQosPolicy& data_representation,
+        uint8_t /*ident*/)
+{
+    /*
+        <xs:complexType name="dataRepresentationQosPolicyType">
+            <xs:sequence>
+                <xs:element name="value" minOccurs="1" maxOccurs="unbounded">
+                    <xs:simpleType>
+                        <xs:restriction base="xs:string">
+                            <xs:enumeration value="XCDR"/>
+                            <xs:enumeration value="XCDR2"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+     */
+
+    // The list in the XML replaces any previous one (e.g. the one inherited from a base profile)
+    std::vector<dds::DataRepresentationId_t> values;
+
+    tinyxml2::XMLElement* p_aux0 = nullptr;
+    const char* name = nullptr;
+    for (p_aux0 = elem->FirstChildElement(); p_aux0 != NULL; p_aux0 = p_aux0->NextSiblingElement())
+    {
+        name = p_aux0->Name();
+        if (std::strcmp(name, VALUE) == 0)
+        {
+            std::string text = get_element_text(p_aux0);
+            if (text.empty())
+            {
+                EPROSIMA_LOG_ERROR(XMLPARSER, "Node '" << VALUE << "' without content");
+                return XMLP_ret::XML_ERROR;
+            }
+
+            dds::DataRepresentationId_t value = dds::DataRepresentationId_t::XCDR_DATA_REPRESENTATION;
+            if (!get_element_enum_value(text.c_str(), value,
+                    DATA_REPRESENTATION_XCDR, dds::DataRepresentationId_t::XCDR_DATA_REPRESENTATION,
+                    DATA_REPRESENTATION_XCDR2, dds::DataRepresentationId_t::XCDR2_DATA_REPRESENTATION))
+            {
+                EPROSIMA_LOG_ERROR(XMLPARSER, "Node '" << VALUE << "' with bad content");
+                return XMLP_ret::XML_ERROR;
+            }
+
+            if (values.end() != std::find(values.begin(), values.end(), value))
+            {
+                EPROSIMA_LOG_ERROR(XMLPARSER,
+                        "Node 'dataRepresentationQosPolicyType' with repeated value: " << text);
+                return XMLP_ret::XML_ERROR;
+            }
+            values.push_back(value);
+        }
+        else
+        {
+            EPROSIMA_LOG_ERROR(XMLPARSER,
+                    "Invalid element found into 'dataRepresentationQosPolicyType'. Name: " << name);
+            return XMLP_ret::XML_ERROR;
+        }
+    }
+
+    if (values.empty())
+    {
+        EPROSIMA_LOG_ERROR(XMLPARSER, "Node 'dataRepresentationQosPolicyType' without content");
+        return XMLP_ret::XML_ERROR;
+    }
+
+    data_representation.m_value = std::move(values);
     return XMLP_ret::XML_OK;
 }
 
@@ -2835,7 +2935,8 @@ XMLP_ret XMLParser::getXMLDuration(
 
         if (elem->FirstChildElement() != nullptr)
         {
-            EPROSIMA_LOG_ERROR(XMLPARSER, "If a dds::Duration_t type element is defined as DURATION_INFINITY it cannot have <sec> or"
+            EPROSIMA_LOG_ERROR(XMLPARSER,
+                    "If a dds::Duration_t type element is defined as DURATION_INFINITY it cannot have <sec> or"
                     " <nanosec> subelements.");
             return XMLP_ret::XML_ERROR;
         }
@@ -3356,8 +3457,8 @@ static XMLP_ret process_unsigned_attribute(
         }
 
         EPROSIMA_LOG_ERROR(XMLPARSER,
-                "Wrong value '" << attribute->Value() << "' for attribute '" << name << "' on '" <<
-                elem->Name() << "'");
+                "Wrong value '" << attribute->Value() << "' for attribute '" << name << "' on '"
+                                << elem->Name() << "'");
         return XMLP_ret::XML_ERROR;
     }
 
@@ -3490,6 +3591,7 @@ XMLP_ret XMLParser::getXMLLocatorList(
                     <xs:element name="udpv6" type="udpv6LocatorType"/>
                     <xs:element name="tcpv4" type="tcpv4LocatorType"/>
                     <xs:element name="tcpv6" type="tcpv6LocatorType"/>
+                    <xs:element name="ethernet" type="ethernetLocatorType"/>
                 </xs:choice>
             </xs:complexType>
          */
@@ -3522,9 +3624,21 @@ XMLP_ret XMLParser::getXMLLocatorList(
                 return XMLP_ret::XML_ERROR;
             }
         }
+        else if (nullptr != (p_aux1 = p_aux0->FirstChildElement(ETH_LOCATOR)))
+        {
+            if (XMLP_ret::XML_OK != get_xml_locator_ethernet(p_aux1, loc, ident + 1))
+            {
+                return XMLP_ret::XML_ERROR;
+            }
+        }
         else if (nullptr != (p_aux1 = p_aux0->FirstChildElement()))
         {
             EPROSIMA_LOG_ERROR(XMLPARSER, "Invalid element found into 'locatorType'. Name: " << p_aux1->Name());
+            return XMLP_ret::XML_ERROR;
+        }
+        else
+        {
+            EPROSIMA_LOG_ERROR(XMLPARSER, "Node '" << LOCATOR << "' without content");
             return XMLP_ret::XML_ERROR;
         }
 
@@ -4527,16 +4641,16 @@ XMLP_ret XMLParser::getXMLThreadSettingsWithPort(
             catch (std::invalid_argument& except)
             {
                 EPROSIMA_LOG_ERROR(XMLPARSER,
-                        "Found wrong value " << attrib->Value() << " for port attribute. " <<
-                        except.what());
+                        "Found wrong value " << attrib->Value() << " for port attribute. "
+                                             << except.what());
                 ret = XMLP_ret::XML_ERROR;
                 break;
             }
             catch (const std::out_of_range& except)
             {
                 EPROSIMA_LOG_ERROR(XMLPARSER,
-                        "Value of the port attribute " << attrib->Value() << " out of range. " <<
-                        except.what());
+                        "Value of the port attribute " << attrib->Value() << " out of range. "
+                                                       << except.what());
                 ret = XMLP_ret::XML_ERROR;
                 break;
             }
@@ -4727,8 +4841,8 @@ XMLP_ret XMLParser::getXMLBuiltinTransports(
             catch (std::invalid_argument& except)
             {
                 EPROSIMA_LOG_ERROR(XMLPARSER,
-                        "Found wrong value " << attrib->Value() << " for max_msg_size attribute. " <<
-                        except.what());
+                        "Found wrong value " << attrib->Value() << " for max_msg_size attribute. "
+                                             << except.what());
                 ret = XMLP_ret::XML_ERROR;
                 break;
             }
@@ -4759,8 +4873,8 @@ XMLP_ret XMLParser::getXMLBuiltinTransports(
             catch (std::invalid_argument& except)
             {
                 EPROSIMA_LOG_ERROR(XMLPARSER,
-                        "Found wrong value " << attrib->Value() << " for sockets_size attribute. " <<
-                        except.what());
+                        "Found wrong value " << attrib->Value() << " for sockets_size attribute. "
+                                             << except.what());
                 ret = XMLP_ret::XML_ERROR;
                 break;
             }
@@ -4784,8 +4898,8 @@ XMLP_ret XMLParser::getXMLBuiltinTransports(
             catch (std::invalid_argument& except)
             {
                 EPROSIMA_LOG_ERROR(XMLPARSER,
-                        "Found wrong value " << attrib->Value() << " for non_blocking attribute. " <<
-                        except.what());
+                        "Found wrong value " << attrib->Value() << " for non_blocking attribute. "
+                                             << except.what());
                 ret = XMLP_ret::XML_ERROR;
                 break;
             }
@@ -4814,8 +4928,8 @@ XMLP_ret XMLParser::getXMLBuiltinTransports(
             catch (std::exception& except)
             {
                 EPROSIMA_LOG_ERROR(XMLPARSER,
-                        "Found wrong value " << attrib->Value() << " for tcp_negotiation_timeout attribute. " <<
-                        except.what());
+                        "Found wrong value " << attrib->Value() << " for tcp_negotiation_timeout attribute. "
+                                             << except.what());
                 ret = XMLP_ret::XML_ERROR;
                 break;
             }

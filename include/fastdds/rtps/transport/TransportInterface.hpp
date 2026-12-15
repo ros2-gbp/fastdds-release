@@ -30,10 +30,10 @@
 #include <fastdds/rtps/common/LocatorSelectorEntry.hpp>
 #include <fastdds/rtps/common/LocatorWithMask.hpp>
 #include <fastdds/rtps/common/PortParameters.hpp>
-#include <fastdds/rtps/transport/network/AllowedNetworkInterface.hpp>
 #include <fastdds/rtps/transport/network/NetmaskFilterKind.hpp>
 #include <fastdds/rtps/transport/SenderResource.hpp>
 #include <fastdds/rtps/transport/TransportDescriptorInterface.hpp>
+#include <fastdds/rtps/transport/TransportInterfaceTypes.hpp>
 #include <fastdds/rtps/transport/TransportReceiverInterface.hpp>
 
 namespace eprosima {
@@ -50,8 +50,6 @@ static const std::string s_IPv4AddressAny = "0.0.0.0";
 static const std::string s_IPv6AddressAny = "::";
 
 using SendResourceList = std::vector<std::unique_ptr<fastdds::rtps::SenderResource>>;
-using NetmaskFilterInfo = std::pair<NetmaskFilterKind, std::vector<AllowedNetworkInterface>>;
-using TransportNetmaskFilterInfo = std::pair<int32_t, NetmaskFilterInfo>;
 
 /**
  * Interface against which to implement a transport layer, decoupled from Fast DDS internals.
@@ -262,7 +260,11 @@ public:
             uint32_t domainId,
             LocatorList& list) const = 0;
 
-    //! Assign port to the given unicast locator if not already defined
+    /**
+     *  Assign only the port to the given unicast locator if not already defined
+     *  Note: As the default address is usually valid for unicast, this method
+     *  does not assign a new value
+     */
     virtual bool fillUnicastLocator(
             Locator& locator,
             uint32_t well_known_port) const = 0;

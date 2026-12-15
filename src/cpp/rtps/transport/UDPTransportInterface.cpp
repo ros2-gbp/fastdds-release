@@ -266,12 +266,9 @@ UDPChannelResource* UDPTransportInterface::CreateInputChannelResource(
     return p_channel_resource;
 }
 
-eProsimaUDPSocket UDPTransportInterface::OpenAndBindUnicastOutputSocket(
-        const ip::udp::endpoint& endpoint,
-        uint16_t& port)
+void UDPTransportInterface::set_output_pre_bind_options(
+        eProsimaUDPSocket& socket) const
 {
-    eProsimaUDPSocket socket = createUDPSocket(io_context_);
-    getSocketPtr(socket)->open(generate_protocol());
     if (mSendBufferSize != 0)
     {
         uint32_t configured_value = 0;
@@ -288,8 +285,23 @@ eProsimaUDPSocket UDPTransportInterface::OpenAndBindUnicastOutputSocket(
         }
     }
     getSocketPtr(socket)->set_option(ip::multicast::hops(configuration()->TTL));
-    getSocketPtr(socket)->bind(endpoint);
+}
+
+void UDPTransportInterface::set_output_post_bind_options(
+        eProsimaUDPSocket& socket) const
+{
     getSocketPtr(socket)->non_blocking(configuration()->non_blocking_send);
+}
+
+eProsimaUDPSocket UDPTransportInterface::OpenAndBindUnicastOutputSocket(
+        const ip::udp::endpoint& endpoint,
+        uint16_t& port)
+{
+    eProsimaUDPSocket socket = createUDPSocket(io_context_);
+    getSocketPtr(socket)->open(generate_protocol());
+    set_output_pre_bind_options(socket);
+    getSocketPtr(socket)->bind(endpoint);
+    set_output_post_bind_options(socket);
 
     if (port == 0)
     {
@@ -527,7 +539,8 @@ bool UDPTransportInterface::send(
         fastdds::rtps::LocatorsIterator* destination_locators_end,
         bool only_multicast_purpose,
         bool whitelisted,
-        const std::chrono::steady_clock::time_point& max_blocking_time_point)
+        const std::chrono::steady_clock::time_point& max_blocking_time_point,
+        const int32_t /* transport_priority */)
 {
     fastdds::rtps::LocatorsIterator& it = *destination_locators_begin;
 
@@ -735,9 +748,19 @@ bool UDPTransportInterface::fillMetatrafficMulticastLocator(
         Locator& locator,
         uint32_t metatraffic_multicast_port) const
 {
-    if (locator.port == 0)
+    LocatorList defaults;
+    getDefaultMetatrafficMulticastLocators(defaults, metatraffic_multicast_port);
+    if (!defaults.empty())
     {
-        locator.port = metatraffic_multicast_port;
+        const Locator& default_loc = *defaults.begin();
+        if (locator.port == 0)
+        {
+            locator.port = default_loc.port;
+        }
+        if (!IsAddressDefined(locator))
+        {
+            IPLocator::copy_address(default_loc, locator);
+        }
     }
     return true;
 }

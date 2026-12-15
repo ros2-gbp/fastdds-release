@@ -22,7 +22,7 @@
 
 #include <cstdint>
 
-#include <asio.hpp>
+#include "../network/asio.hpp"
 #include <asio/ssl/context.hpp>
 #include <rtps/transport/TCPAcceptor.h>
 #include <rtps/transport/TCPChannelResourceSecure.h>
