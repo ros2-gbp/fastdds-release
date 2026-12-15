@@ -1,14 +1,14 @@
-From a8849192cccd8a9587d8f1f08a2d84f031025eca Mon Sep 17 00:00:00 2001
+From 1d5b17bea1eee7aea55f4dd2a0978be13691262c Mon Sep 17 00:00:00 2001
 From: Scott K Logan <logans@cottsay.net>
 Date: Fri, 18 Sep 2026 12:54:52 -0500
-Subject: [PATCH 2/2] Never implicitly set -Werror
+Subject: [PATCH 2/3] Never implicitly set -Werror
 
 ---
  CMakeLists.txt | 8 ++++----
  1 file changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 7366e571..7108ee72 100644
+index 689a5f1d8f13..a5740128cbfe 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -193,10 +193,10 @@ endif()
@@ -27,5 +27,5 @@ index 7366e571..7108ee72 100644
  ###############################################################################
  # Installation paths
 -- 
-2.34.1
+2.56.1
 
