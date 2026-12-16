@@ -1,7 +1,7 @@
-From 20be2ccbbc0f888a0a96fece7e3f4e191fe31e56 Mon Sep 17 00:00:00 2001
+From ec1a671566a4535726d848f0bac2c06e740cfdbb Mon Sep 17 00:00:00 2001
 From: Scott K Logan <logans@cottsay.net>
 Date: Tue, 15 Dec 2026 11:09:59 -0600
-Subject: [PATCH 3/3] Do not treat compiler warnings as errors
+Subject: [PATCH 2/2] Do not treat compiler warnings as errors
 
 Fedora and RHEL are not targeted by upstream CI, so unfortunately
 compiler warnings are normal.
@@ -10,14 +10,14 @@ compiler warnings are normal.
  1 file changed, 1 insertion(+)
 
 diff --git a/rpm/ros-rolling-fastdds.spec b/rpm/ros-rolling-fastdds.spec
-index bb68670c7732..b23aab077de8 100644
+index ac291cc1a515..0b38e595cd43 100644
 --- a/rpm/ros-rolling-fastdds.spec
 +++ b/rpm/ros-rolling-fastdds.spec
 @@ -84,6 +84,7 @@ giving the user full access to the protocol internals.
      -DINSTALL_EXAMPLES=OFF \
      -DSECURITY=ON \
      -DAPPEND_PROJECT_NAME_TO_INCLUDEDIR=ON \
-+    -CMAKE_COMPILE_WARNING_AS_ERROR=OFF \
++    -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF \
  
  %cmake3_build
  
